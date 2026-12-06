@@ -19,7 +19,7 @@ import {
   JwtPayload,
   Kms,
   type Logger,
-  resolveDidUrlReference,
+  toAbsoluteDidUrl,
   utils,
   type VerificationMethod,
 } from '@credo-ts/core'
@@ -514,7 +514,7 @@ export class DidCommDidRotateV2Service {
       payload,
       protectedHeaderOptions: {
         alg: publicJwk.signatureAlgorithm,
-        kid: resolveDidUrlReference(priorDid, authVm.id),
+        kid: toAbsoluteDidUrl(priorDid, authVm.id),
         typ: 'JWT',
       },
     })
