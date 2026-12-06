@@ -321,7 +321,7 @@ export class DidExchangeProtocol {
         if (!(service instanceof DidCommV1Service)) continue
 
         for (const recipientKey of service.recipientKeys) {
-          const verificationMethod = resolved.didDocument.dereferenceKey(recipientKey, [
+          const verificationMethod = resolved.didDocument.getVerificationMethod(recipientKey, [
             'authentication',
             'keyAgreement',
           ])
