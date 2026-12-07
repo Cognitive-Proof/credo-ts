@@ -12,7 +12,7 @@
  * tests, which intercept HTTP with nock and never bind a socket.
  *
  * Adapted from the OpenWallet Foundation EUDIPLO conformance presentation spec:
- * https://github.com/openwallet-foundation/eudiplo/tree/main/apps/backend/test/oidf
+ * https://github.com/EUDIPLO/eudiplo/tree/main/apps/backend/test/oidf
  */
 
 import { readFileSync } from 'node:fs'

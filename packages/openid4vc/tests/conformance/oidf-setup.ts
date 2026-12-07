@@ -15,7 +15,7 @@
  * `beforeAll`/`afterAll` hooks here instead.
  *
  * Adapted from the OpenWallet Foundation EUDIPLO conformance setup:
- * https://github.com/openwallet-foundation/eudiplo/tree/main/apps/backend/test/oidf
+ * https://github.com/EUDIPLO/eudiplo/tree/main/apps/backend/test/oidf
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs'

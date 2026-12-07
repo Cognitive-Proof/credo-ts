@@ -8,7 +8,7 @@
  * disabling TLS verification.
  *
  * Adapted from the OpenWallet Foundation EUDIPLO conformance client:
- * https://github.com/openwallet-foundation/eudiplo/tree/main/apps/backend/test/oidf
+ * https://github.com/EUDIPLO/eudiplo/tree/main/apps/backend/test/oidf
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
