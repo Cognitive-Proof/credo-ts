@@ -283,7 +283,8 @@ export class DidCommMessageSender {
       )
       await this.queueMessage(agentContext, {
         connectionId: connection.id,
-        recipientDids: [verkeyToDidKey(recipientKey)],
+        // A mediator passes the `next` DID of a DIDComm v2 forward (a did:peer, say), or the key of a v1 one
+        recipientDids: [recipientKey.startsWith('did:') ? recipientKey : verkeyToDidKey(recipientKey)],
         payload: encryptedMessage,
       })
       return
