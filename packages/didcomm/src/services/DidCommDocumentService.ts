@@ -93,13 +93,16 @@ export class DidCommDocumentService {
   ): Promise<Kms.PublicJwk<Kms.Ed25519PublicJwk>[]> {
     const routingKeys: Kms.PublicJwk<Kms.Ed25519PublicJwk>[] = []
     for (const routingKey of routingKeyRefs) {
-      // routingKeys entries are commonly bare did:key DIDs, which dereferenceKey cannot resolve
+      // routingKeys entries are commonly bare did:key DIDs, which getVerificationMethod cannot find
       let publicJwk: Kms.PublicJwk
       if (routingKey.startsWith('did:key:') && !routingKey.includes('#')) {
         publicJwk = DidKey.fromDid(routingKey).publicJwk
       } else {
         const routingDidDocument = await this.didResolverService.resolveDidDocument(agentContext, routingKey)
-        const verificationMethod = routingDidDocument.dereferenceKey(routingKey, ['authentication', 'keyAgreement'])
+        const verificationMethod = routingDidDocument.getVerificationMethod(routingKey, [
+          'authentication',
+          'keyAgreement',
+        ])
         publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
         if (!publicJwk.is(Kms.Ed25519PublicJwk)) {
           publicJwk.keyId = toAbsoluteDidUrl(routingDidDocument.id, verificationMethod.id)
@@ -143,7 +146,7 @@ export class DidCommDocumentService {
       const keyRefs = keyAgreementRefs.length > 0 ? keyAgreementRefs : (routingDoc.authentication ?? [])
       const routingKeysByFingerprint = new Map<string, Kms.PublicJwk<Kms.Ed25519PublicJwk>>()
       for (const keyRef of keyRefs) {
-        const vm = typeof keyRef === 'string' ? routingDoc.dereferenceVerificationMethod(keyRef) : keyRef
+        const vm = typeof keyRef === 'string' ? routingDoc.getVerificationMethod(keyRef) : keyRef
         const publicJwk = getPublicJwkFromVerificationMethod(vm)
         if (!publicJwk.is(Kms.Ed25519PublicJwk, Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) continue
         if (routingKeysByFingerprint.has(publicJwk.fingerprint)) continue
@@ -208,7 +211,7 @@ export class DidCommDocumentService {
         for (const routingKey of v1Service.routingKeys ?? []) {
           const routingDidDocument = await this.didResolverService.resolveDidDocument(agentContext, routingKey)
           const publicJwk = getPublicJwkFromVerificationMethod(
-            routingDidDocument.dereferenceKey(routingKey, ['authentication', 'keyAgreement'])
+            routingDidDocument.getVerificationMethod(routingKey, ['authentication', 'keyAgreement'])
           )
 
           // FIXME: we should handle X25519 here as well
@@ -227,7 +230,7 @@ export class DidCommDocumentService {
           // for didcomm. In the future we should update this to only be allowed for IndyAgent and DidCommV1 services
           // as didcomm v2 doesn't have this issue anymore
           const publicJwk = getPublicJwkFromVerificationMethod(
-            didDocument.dereferenceKey(recipientKeyReference, ['authentication', 'keyAgreement'])
+            didDocument.getVerificationMethod(recipientKeyReference, ['authentication', 'keyAgreement'])
           )
 
           // try to find the Ed25519 key that the X25519 key agreement key was derived from (https://hyperledger.github.io/indy-did-method/#diddoc-assembly-rules)
@@ -280,8 +283,7 @@ export class DidCommDocumentService {
         // recipient kid to point to an authentication VM instead of keyAgreement.
         const recipientKeys: Kms.PublicJwk[] = []
         for (const keyRef of didDocument.keyAgreement ?? []) {
-          const verificationMethod =
-            typeof keyRef === 'string' ? didDocument.dereferenceVerificationMethod(keyRef) : keyRef
+          const verificationMethod = typeof keyRef === 'string' ? didDocument.getVerificationMethod(keyRef) : keyRef
           const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
           if (!publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) {
             continue
@@ -327,45 +329,21 @@ export class DidCommDocumentService {
   }
 
   public async resolveCreatedDidDocumentWithKeysByRecipientKey(agentContext: AgentContext, publicJwk: Kms.PublicJwk) {
-    let didRecord = await this.didRepository.findCreatedDidByRecipientKey(agentContext, publicJwk)
+    try {
+      return await this.didResolverService.resolveCreatedDidDocumentWithKeysByPublicJwk(agentContext, publicJwk)
+    } catch (error) {
+      if (!(error instanceof RecordNotFoundError) || !publicJwk.is(Kms.Ed25519PublicJwk)) throw error
 
-    // DIDComm v1 messages are sent with the Ed25519 key. However a did document may contain the X25519 key
-    // In that case we transform it to an X25519 key.
-    // The conversion fails when the bytes are not a valid Ed25519 point, for example X25519 bytes that a
-    // legacy ~service decorator presents as an Ed25519 verkey. The key is then not one of ours, so the
-    // caller must continue with the other lookups instead of failing on the conversion.
-    if (!didRecord && publicJwk.is(Kms.Ed25519PublicJwk)) {
-      let x25519PublicJwk: Kms.PublicJwk<Kms.X25519PublicJwk> | undefined
+      // DIDComm v1 sends the Ed25519 key, while the document may list its X25519 form. Bytes that are not an Ed25519
+      // point, such as X25519 bytes a legacy ~service decorator presents as a verkey, are not one of our keys.
+      let x25519PublicJwk: Kms.PublicJwk<Kms.X25519PublicJwk>
       try {
         x25519PublicJwk = publicJwk.convertTo(Kms.X25519PublicJwk)
       } catch {
-        // Not a valid Ed25519 point, so there is no X25519 counterpart to look up
+        throw error
       }
 
-      if (x25519PublicJwk) {
-        didRecord = await this.didRepository.findCreatedDidByRecipientKey(agentContext, x25519PublicJwk)
-      }
-    }
-
-    if (!didRecord) {
-      throw new RecordNotFoundError(`Created did for public jwk ${publicJwk.jwkTypeHumanDescription} not found`, {
-        recordType: DidRecord.type,
-      })
-    }
-
-    // The resolver of the method decides whether a stored document can be used instead of resolving the did
-    if (didRecord.didDocument && this.didResolverService.allowsLocalDidRecord(didRecord.did)) {
-      return {
-        keys: didRecord.keys,
-        didDocument: didRecord.didDocument,
-      }
-    }
-
-    const didDocument = await this.didResolverService.resolveDidDocument(agentContext, didRecord.did)
-
-    return {
-      keys: didRecord.keys,
-      didDocument,
+      return await this.didResolverService.resolveCreatedDidDocumentWithKeysByPublicJwk(agentContext, x25519PublicJwk)
     }
   }
 
