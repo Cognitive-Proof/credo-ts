@@ -7,11 +7,13 @@ import {
   didToNumAlgo2DidDocument,
   didToNumAlgo4DidDocument,
   EventEmitter,
+  getDidDocumentKeyForVerificationMethod,
   getPublicJwkFromVerificationMethod,
   injectable,
   Kms,
   MessageValidator,
   type ResolvedDidCommService,
+  toAbsoluteDidUrl,
   utils,
   verkeyToDidKey,
 } from '@credo-ts/core'
@@ -45,7 +47,6 @@ import { DidCommConnectionMetadataKeys } from './modules/connections/repository/
 import {
   findOwnKeyAgreementKey,
   getServiceEndpointEntries,
-  toAbsoluteDidUrl,
   toDidUrlOfDid,
   toKeyAgreement,
 } from './modules/connections/services/helpers'
@@ -397,7 +398,7 @@ export class DidCommMessageSender {
       .findVerificationMethodsByPurpose(['authentication'])
       .map((verificationMethod) => {
         const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
-        const key = keys?.find((key) => verificationMethod.id.endsWith(key.didDocumentRelativeKeyId))
+        const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
         const kmsKeyId = key?.kmsKeyId
 
         // Set stored key id, or fallback to legacy key id

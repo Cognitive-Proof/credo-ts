@@ -15,6 +15,7 @@ import {
   NewDidCommV2ServiceEndpoint,
   PeerDidNumAlgo,
   TypedArrayEncoder,
+  toAbsoluteDidUrl,
 } from '@credo-ts/core'
 import { first, ReplaySubject, timeout } from 'rxjs'
 
@@ -69,7 +70,6 @@ import {
   createPeerDidFromServices,
   findOwnKeyAgreementKey,
   routingToServices,
-  toAbsoluteDidUrl,
   toKeyAgreement,
   toKeyAgreementDidUrl,
 } from '../services/helpers'

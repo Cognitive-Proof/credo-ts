@@ -15,6 +15,7 @@ import {
   didDocumentJsonToNumAlgo1Did,
   didToNumAlgo2DidDocument,
   didToNumAlgo4DidDocument,
+  getDidDocumentKeyForVerificationMethod,
   getEd25519VerificationKey2018,
   getJsonWebKey2020,
   getPublicJwkFromVerificationMethod,
@@ -26,6 +27,7 @@ import {
   PeerDidNumAlgo,
   type ResolvedDidCommService,
   TypedArrayEncoder,
+  toAbsoluteDidUrl,
 } from '@credo-ts/core'
 import { convertPublicKeyToX25519 } from '@stablelib/ed25519'
 import { DidCommModuleConfig } from '../../../DidCommModuleConfig'
@@ -68,10 +70,6 @@ export function toKeyAgreement(jwk: Kms.PublicJwk): DidCommV2KeyAgreementJwk {
 export function toKeyAgreementDidUrl(jwk: Kms.PublicJwk): string {
   if (jwk.hasKeyId && jwk.keyId.startsWith('did:') && jwk.keyId.includes('#')) return jwk.keyId
   return `${new DidKey(jwk).did}#${toKeyAgreement(jwk).fingerprint}`
-}
-
-export function toAbsoluteDidUrl(did: string, id: string): string {
-  return id.startsWith('did:') ? id : `${did}#${id.replace(/^#/, '')}`
 }
 
 /**
@@ -119,7 +117,7 @@ export function findOwnKeyAgreementKey(
       const jwk = getPublicJwkFromVerificationMethod(vm)
       if (!jwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) continue
       if (sameCurveAs && jwk.JwkClass !== sameCurveAs.JwkClass) continue
-      const key = keys?.find((key) => vm.id.endsWith(key.didDocumentRelativeKeyId))
+      const key = getDidDocumentKeyForVerificationMethod(didDocument, vm, keys)
       if (!key) continue
 
       jwk.keyId = key.kmsKeyId

@@ -120,7 +120,8 @@ export class DidResolverService {
         did: parsed.did,
       })
 
-      if (didRecord?.didDocument) {
+      // A record found by one of its alternative dids holds the document of its own did
+      if (didRecord?.didDocument && didRecord.did === parsed.did) {
         return this.ensureDidDocumentIdMatchesDid(parsed, {
           didDocument: didRecord.didDocument,
           didDocumentMetadata: {},
@@ -222,7 +223,6 @@ export class DidResolverService {
     { allowedPurposes, ...options }: DidDereferenceVerificationMethodOptions = {}
   ) {
     const resolved = await this.resolveForDereferencing(agentContext, didUrl, options)
-    // The same message as resolveDidDocument, which migrated callers used before
     if ('error' in resolved) {
       throw new DidDereferencingError(
         `Unable to resolve did document for did '${didUrl}': ${resolved.error} ${resolved.message}`,
@@ -383,6 +383,9 @@ export class DidResolverService {
     return { didDocument, didDocumentMetadata, resourceId: `${did}#${fragment}` }
   }
 
+  /**
+   * Removes the cached document of the did and, for a created did, of its other forms
+   */
   public async invalidateCacheForDid(agentContext: AgentContext, did: string) {
     const cache = agentContext.dependencyManager.resolve(CacheModuleConfig).cache
 
@@ -394,8 +397,19 @@ export class DidResolverService {
       return
     }
 
-    const { cacheKey, cacheScope } = this.getCacheKeyAndScope(parsed)
-    await cache.remove(agentContext, cacheKey, { scope: cacheScope })
+    const createdDids = await this.didRepository.getCreatedDids(agentContext, { did: parsed.did })
+    const dids = new Set([
+      parsed.did,
+      ...createdDids.flatMap((didRecord) => [didRecord.did, ...(didRecord.getTags().alternativeDids ?? [])]),
+    ])
+
+    for (const didToInvalidate of dids) {
+      const parsedDid = tryParseDid(didToInvalidate)
+      if (!parsedDid) continue
+
+      const { cacheKey, cacheScope } = this.getCacheKeyAndScope(parsedDid)
+      await cache.remove(agentContext, cacheKey, { scope: cacheScope })
+    }
   }
 
   private ensureDidDocumentIdMatchesDid(parsed: ParsedDid, result: DidResolutionResult): DidResolutionResult {

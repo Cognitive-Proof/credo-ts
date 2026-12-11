@@ -63,6 +63,10 @@ describe('DidResolverService', () => {
     didRepositoryMock
   )
 
+  beforeEach(() => {
+    mockFunction(didRepositoryMock.getCreatedDids).mockResolvedValue([])
+  })
+
   afterEach(() => {
     vi.clearAllMocks()
   })
@@ -252,6 +256,39 @@ describe('DidResolverService', () => {
     expect(didResolverMock.resolve).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ['the created did', 'did:key:created'],
+    ['an alternative did', 'did:web:alternative.example'],
+  ])('invalidates every form of a created did when the cache of %s is invalidated', async (_, invalidatedDid) => {
+    mockFunction(didRepositoryMock.getCreatedDids).mockResolvedValue([
+      new DidRecord({
+        did: 'did:key:created',
+        role: DidDocumentRole.Created,
+        tags: { alternativeDids: ['did:web:alternative.example'] },
+      }),
+    ])
+    mockFunction(didResolverMock.resolve).mockResolvedValue({
+      didDocument: createDidDocument('did:key:created'),
+      didDocumentMetadata: {},
+      didResolutionMetadata: {},
+    })
+    mockFunction(webResolverMock.resolve).mockResolvedValue({
+      didDocument: createDidDocument('did:web:alternative.example'),
+      didDocumentMetadata: {},
+      didResolutionMetadata: {},
+    })
+    await didResolverService.resolve(agentContext, 'did:key:created')
+    await didResolverService.resolve(agentContext, 'did:web:alternative.example')
+
+    await didResolverService.invalidateCacheForDid(agentContext, invalidatedDid)
+
+    expect(didRepositoryMock.getCreatedDids).toHaveBeenCalledWith(agentContext, { did: invalidatedDid })
+    for (const did of ['did:key:created', 'did:web:alternative.example']) {
+      const result = await didResolverService.resolve(agentContext, did)
+      expect(result.didResolutionMetadata.servedFromCache).toBe(false)
+    }
+  })
+
   describe('method cache scope overrides', () => {
     it.each(['global', 'context'] as const)(
       'does not enable caching for a non-cacheable resolver in %s scope',
@@ -427,6 +464,30 @@ describe('DidResolverService', () => {
     expect(didRepositoryMock.getCreatedDids).toHaveBeenCalledWith(agentContext, {
       did: 'did:record:stored',
     })
+  })
+
+  it('should resolve an alternative did of a created did record with its resolver, not from the record', async () => {
+    const alternativeDidDocument = new DidDocument({ id: 'did:record:alternative' })
+    mockFunction(didRepositoryMock.getCreatedDids).mockResolvedValue([
+      new DidRecord({
+        did: 'did:record:stored',
+        didDocument: new DidDocument({ id: 'did:record:stored' }),
+        role: DidDocumentRole.Created,
+        tags: { alternativeDids: ['did:record:alternative'] },
+      }),
+    ])
+    mockFunction(recordResolverMock.resolve).mockResolvedValue({
+      didDocument: alternativeDidDocument,
+      didDocumentMetadata: {},
+      didResolutionMetadata: {},
+    })
+
+    const result = await didResolverService.resolve(agentContext, 'did:record:alternative')
+
+    expect(recordResolverMock.resolve).toHaveBeenCalledTimes(1)
+    expect(result.didDocument).toBe(alternativeDidDocument)
+    expect(result.didResolutionMetadata.error).toBeUndefined()
+    expect(result.didResolutionMetadata.servedFromDidRecord).toBeUndefined()
   })
 
   it("should return an error with 'invalidDid' if the did string couldn't be parsed", async () => {

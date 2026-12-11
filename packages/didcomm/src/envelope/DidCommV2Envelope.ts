@@ -4,10 +4,12 @@ import {
   CredoError,
   DidKey,
   DidsApi,
+  getLongFormDidPeer4,
   getPublicJwkFromVerificationMethod,
   getShortFormDidPeer4,
   injectable,
   Kms,
+  toAbsoluteDidUrl,
   utils,
 } from '@credo-ts/core'
 import type { DidCommEnvelopeKey, EnvelopeKeys } from '../DidCommEnvelopeService'
@@ -17,7 +19,6 @@ import { DidCommConnectionMetadataKeys } from '../modules/connections/repository
 import { getDidPeer4Addressing } from '../modules/connections/services/didPeer4ShortForm'
 import {
   findOwnKeyAgreementKey,
-  toAbsoluteDidUrl,
   toDidUrlOfDid,
   toKeyAgreement,
   toKeyAgreementDidUrl,
@@ -348,11 +349,13 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
   ): Promise<{ plaintext: DidCommV2PlaintextMessage; signerDid: string }> {
     // A kid can name a did:peer:4 by its short form. The signer DID has the form of the stored record
     let signerDid: string | undefined
+    const dids = agentContext.resolve(DidsApi)
     const { plaintext, signers } = await this.envelopeService.verifySignedMessage(agentContext, signedMessage, {
       resolveSignerJwk: async (kid) => {
-        const resolved = await this.keyResolver.resolveDidDocument(agentContext, kid.split('#')[0])
-        signerDid = resolved.did
-        const verificationMethod = resolved.didDocument.getVerificationMethod(kid, ['authentication'])
+        const { verificationMethod, didDocument } = await dids.dereferenceVerificationMethod(kid, {
+          allowedPurposes: ['authentication'],
+        })
+        signerDid = getLongFormDidPeer4(didDocument) ?? didDocument.id
         return getPublicJwkFromVerificationMethod(verificationMethod)
       },
     })

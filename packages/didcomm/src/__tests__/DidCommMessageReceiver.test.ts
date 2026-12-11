@@ -1,4 +1,4 @@
-import { getShortFormDidPeer4, JsonEncoder, utils } from '@credo-ts/core'
+import { getShortFormDidPeer4, JsonEncoder, toAbsoluteDidUrl, utils } from '@credo-ts/core'
 import { firstValueFrom } from 'rxjs'
 import { Agent } from '../../../core/src/agent/Agent'
 import { type EventReplaySubject, setupEventReplaySubjects } from '../../../core/tests'
@@ -19,7 +19,7 @@ import { DidCommDidRotateMessage, DidCommHangupMessage, DidCommTrustPingMessage 
 import { DidCommDidExchangeState } from '../modules/connections/models'
 import type { DidCommConnectionRecord } from '../modules/connections/repository'
 import { DidCommConnectionService } from '../modules/connections/services/DidCommConnectionService'
-import { toAbsoluteDidUrl, toDidUrlOfDid } from '../modules/connections/services/helpers'
+import { toDidUrlOfDid } from '../modules/connections/services/helpers'
 import { isDidCommV2EncryptedMessage, isDidCommV2SignedMessage } from '../util/didcommVersion'
 import { DidCommV2EnvelopeService, type DidCommV2PlaintextMessage } from '../v2'
 

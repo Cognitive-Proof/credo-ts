@@ -3,9 +3,8 @@ import {
   CredoError,
   DidCommV1Service,
   DidCommV2Service,
+  type DidDocument,
   DidKey,
-  DidRecord,
-  DidRepository,
   DidResolverService,
   didToNumAlgo2DidDocument,
   didToNumAlgo4DidDocument,
@@ -18,9 +17,10 @@ import {
   parseDid,
   RecordNotFoundError,
   type ResolvedDidCommService,
+  toAbsoluteDidUrl,
   verkeyToPublicJwk,
 } from '@credo-ts/core'
-import { getServiceEndpointEntries, toAbsoluteDidUrl } from '../modules/connections/services/helpers'
+import { getServiceEndpointEntries } from '../modules/connections/services/helpers'
 import type { DidCommVersion } from '../util/didcommVersion'
 
 export interface GetSupportedDidCommVersionsFromDidDocResult {
@@ -31,15 +31,13 @@ export interface GetSupportedDidCommVersionsFromDidDocResult {
 @injectable()
 export class DidCommDocumentService {
   private didResolverService: DidResolverService
-  private didRepository: DidRepository
 
-  public constructor(didResolverService: DidResolverService, didRepository: DidRepository) {
+  public constructor(didResolverService: DidResolverService) {
     this.didResolverService = didResolverService
-    this.didRepository = didRepository
   }
 
   /**
-   * Returns all DIDComm envelope versions advertised by the DID document for the given DID.
+   * Returns all DIDComm envelope versions advertised by the DID document for the given DID or DID URL.
    * Uses the same service filtering and fragment logic as {@link resolveServicesFromDid}.
    *
    * - **v1 family**: IndyAgent, did-communication (DidCommV1Service)
@@ -53,24 +51,21 @@ export class DidCommDocumentService {
    */
   public async getSupportedDidCommVersionsFromDidDoc(
     agentContext: AgentContext,
-    did: string
+    didUrl: string
   ): Promise<GetSupportedDidCommVersionsFromDidDocResult> {
-    const didDocument = await this.didResolverService.resolveDidDocument(agentContext, did)
+    // The did url can come from an unsigned invitation, whose query must not select another version of the document
+    const didDocument = await this.didResolverService.resolveDidDocument(agentContext, parseDid(didUrl).did)
+    const didCommServices = this.selectDidCommServices(didDocument, didUrl)
 
-    // The DIDComm v1 services first, in priority order, then the DIDComm v2 services
-    const allDidCommServices = [...didDocument.didCommServices, ...didDocument.didCommV2Services]
-
-    const didCommServices = filterServicesByDidUrl(did, allDidCommServices)
-
-    if (parseDid(did).fragment && didCommServices.length === 0) {
+    if (parseDid(didUrl).fragment && didCommServices.length === 0) {
       throw new CredoError(
-        `No DIDComm service found for DID URL ${did}. The fragment may reference a non-existent or non-DIDComm service.`
+        `No DIDComm service found for DID URL ${didUrl}. The fragment may reference a non-existent or non-DIDComm service.`
       )
     }
 
     if (didCommServices.length === 0) {
       throw new CredoError(
-        `No DIDComm-compatible services found for ${did}. Add a DIDCommMessaging or did-communication service to the DID document.`
+        `No DIDComm-compatible services found for ${didUrl}. Add a DIDCommMessaging or did-communication service to the DID document.`
       )
     }
 
@@ -85,6 +80,34 @@ export class DidCommDocumentService {
   }
 
   /**
+   * The DIDComm services of the document, v1 first in priority order and then v2, or only the one a DID URL with a
+   * fragment identifies.
+   */
+  private selectDidCommServices(didDocument: DidDocument, didUrl: string) {
+    const didCommServices = [...didDocument.didCommServices, ...didDocument.didCommV2Services]
+    if (!parseDid(didUrl).fragment) return didCommServices
+
+    const service = didDocument.findResourceById(didUrl)
+    return didCommServices.filter((didCommService) => didCommService === service)
+  }
+
+  /**
+   * Resolves a routing key, which is the DID URL of a verification method.
+   */
+  private async resolveRoutingKey(agentContext: AgentContext, routingKey: string): Promise<Kms.PublicJwk> {
+    const { verificationMethod, verificationMethodId } = await this.didResolverService.dereferenceVerificationMethod(
+      agentContext,
+      routingKey,
+      { allowedPurposes: ['authentication', 'keyAgreement'] }
+    )
+    const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
+    if (!publicJwk.is(Kms.Ed25519PublicJwk)) {
+      publicJwk.keyId = verificationMethodId
+    }
+    return publicJwk
+  }
+
+  /**
    * Resolve DIDComm v1-style routing key references (VM ids / did#fragment) to public JWKs for Forward / packV2WithForward.
    */
   private async resolveRoutingKeyReferences(
@@ -93,21 +116,11 @@ export class DidCommDocumentService {
   ): Promise<Kms.PublicJwk<Kms.Ed25519PublicJwk>[]> {
     const routingKeys: Kms.PublicJwk<Kms.Ed25519PublicJwk>[] = []
     for (const routingKey of routingKeyRefs) {
-      // routingKeys entries are commonly bare did:key DIDs, which getVerificationMethod cannot find
-      let publicJwk: Kms.PublicJwk
-      if (routingKey.startsWith('did:key:') && !routingKey.includes('#')) {
-        publicJwk = DidKey.fromDid(routingKey).publicJwk
-      } else {
-        const routingDidDocument = await this.didResolverService.resolveDidDocument(agentContext, routingKey)
-        const verificationMethod = routingDidDocument.getVerificationMethod(routingKey, [
-          'authentication',
-          'keyAgreement',
-        ])
-        publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
-        if (!publicJwk.is(Kms.Ed25519PublicJwk)) {
-          publicJwk.keyId = toAbsoluteDidUrl(routingDidDocument.id, verificationMethod.id)
-        }
-      }
+      // routingKeys entries are commonly bare did:key DIDs, which name a document rather than a key
+      const publicJwk =
+        routingKey.startsWith('did:key:') && !routingKey.includes('#')
+          ? DidKey.fromDid(routingKey).publicJwk
+          : await this.resolveRoutingKey(agentContext, routingKey)
       if (!publicJwk.is(Kms.Ed25519PublicJwk, Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) {
         throw new CredoError(`Unsupported routing key type ${publicJwk.JwkClass.name}`)
       }
@@ -183,17 +196,15 @@ export class DidCommDocumentService {
     }
   }
 
-  public async resolveServicesFromDid(agentContext: AgentContext, did: string): Promise<ResolvedDidCommService[]> {
-    const didDocument = await this.didResolverService.resolveDidDocument(agentContext, did)
+  public async resolveServicesFromDid(agentContext: AgentContext, didUrl: string): Promise<ResolvedDidCommService[]> {
+    // The did url can come from an unsigned invitation, whose query must not select another version of the document
+    const didDocument = await this.didResolverService.resolveDidDocument(agentContext, parseDid(didUrl).did)
+    const didCommServices = this.selectDidCommServices(didDocument, didUrl)
 
     const resolvedServices: ResolvedDidCommService[] = []
 
-    // The DIDComm v1 services first, in priority order, then the DIDComm v2 services
-    const allDidCommServices = [...didDocument.didCommServices, ...didDocument.didCommV2Services]
-    const didCommServices = filterServicesByDidUrl(did, allDidCommServices)
-
-    // FIXME: we currently retrieve did documents for all didcomm services in the did document, and we don't have caching
-    // yet so this will re-trigger ledger resolves for each one. Should we only resolve the first service, then the second service, etc...?
+    // FIXME: this resolves the routing keys of every service, including services the sender never tries. Resolvers that
+    // use the network cache documents, so it mostly costs the first send. Resolve each service only when it is tried?
     for (const didCommService of didCommServices) {
       if (didCommService.type === IndyAgentService.type) {
         const indyService = didCommService as IndyAgentService
@@ -209,10 +220,7 @@ export class DidCommDocumentService {
         // Resolve dids to DIDDocs to retrieve routingKeys
         const routingKeys: Kms.PublicJwk<Kms.Ed25519PublicJwk>[] = []
         for (const routingKey of v1Service.routingKeys ?? []) {
-          const routingDidDocument = await this.didResolverService.resolveDidDocument(agentContext, routingKey)
-          const publicJwk = getPublicJwkFromVerificationMethod(
-            routingDidDocument.getVerificationMethod(routingKey, ['authentication', 'keyAgreement'])
-          )
+          const publicJwk = await this.resolveRoutingKey(agentContext, routingKey)
 
           // FIXME: we should handle X25519 here as well
           if (!publicJwk.is(Kms.Ed25519PublicJwk)) {
@@ -346,53 +354,4 @@ export class DidCommDocumentService {
       return await this.didResolverService.resolveCreatedDidDocumentWithKeysByPublicJwk(agentContext, x25519PublicJwk)
     }
   }
-
-  /**
-   * Get DIDs we created (peer method) for resolving relative kid (e.g. #key-1).
-   */
-  public async getCreatedPeerDidStrings(agentContext: AgentContext): Promise<string[]> {
-    const created = await this.didRepository.getCreatedDids(agentContext, { method: 'peer' })
-    const dids = new Set<string>()
-    for (const rec of created) {
-      dids.add(rec.did)
-      for (const alt of rec.getTags().alternativeDids ?? []) {
-        dids.add(alt)
-      }
-    }
-    return [...dids]
-  }
-
-  /**
-   * Resolve our created DID by did string (e.g. from v2 OOB recipientDid).
-   * Used when findCreatedDidByRecipientKey fails (e.g. storage tag matching) but we know the did.
-   */
-  public async resolveCreatedDidDocumentWithKeysByDid(
-    agentContext: AgentContext,
-    did: string,
-    publicJwk: Kms.PublicJwk
-  ): Promise<{ didDocument: import('@credo-ts/core').DidDocument; keys?: import('@credo-ts/core').DidDocumentKey[] }> {
-    const didRecord = await this.didRepository.findCreatedDid(agentContext, did)
-    if (!didRecord) {
-      throw new RecordNotFoundError(`Created did for ${did} not found`, { recordType: DidRecord.type })
-    }
-    const didDocument =
-      didRecord.didDocument && didRecord.did === did && this.didResolverService.allowsLocalDidRecord(did)
-        ? didRecord.didDocument
-        : await this.didResolverService.resolveDidDocument(agentContext, did)
-    didDocument.findVerificationMethodByPublicKey(publicJwk)
-    return { didDocument, keys: didRecord.keys }
-  }
-}
-
-/**
- * The services a DID URL with a fragment names, or all services when it has none.
- *
- * Relative service ids are resolved against the requested DID rather than the document id, because a short-form
- * did:peer:4 resolves to a document whose id is the long form.
- */
-function filterServicesByDidUrl<Service extends { id: string }>(did: string, services: Service[]): Service[] {
-  const parsedDid = parseDid(did)
-  if (!parsedDid.fragment) return services
-
-  return services.filter((service) => toAbsoluteDidUrl(parsedDid.did, service.id) === did)
 }
