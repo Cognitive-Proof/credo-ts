@@ -197,6 +197,7 @@ export class DidCommMessageSender {
       options,
     }: {
       connection: DidCommConnectionRecord
+      /** A verkey or a DID */
       recipientKey: string
       encryptedMessage: DidCommEncryptedMessage
       options?: { transportPriority?: TransportPriorityOptions }
