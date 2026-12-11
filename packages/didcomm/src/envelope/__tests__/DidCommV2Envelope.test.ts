@@ -805,11 +805,16 @@ describe('DidCommV2Envelope', () => {
     it('has no authenticated sender for an anoncrypted message that is not signed', async () => {
       const sender = await createKeyAgreementDid()
       const recipient = await createKeyAgreementDid()
-      const encrypted = await agent.dependencyManager.resolve(DidCommV2EnvelopeService).packAnoncrypt(
-        agent.context,
-        { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, from: sender.did, to: [recipient.did] },
-        { recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }] }
-      )
+      const envelopeService = agent.dependencyManager.resolve(DidCommV2EnvelopeService)
+      const plaintext = {
+        id: utils.uuid(),
+        type: DidCommTrustPingMessage.type.messageTypeUri,
+        from: sender.did,
+        to: [recipient.did],
+      }
+      const encrypted = await envelopeService.packAnoncrypt(agent.context, plaintext, {
+        recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+      })
 
       const { authenticatedSenderDid, plaintextMessage } = await agent.dependencyManager
         .resolve(DidCommV2Envelope)
