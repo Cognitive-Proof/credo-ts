@@ -33,7 +33,8 @@ export class DidCommBasicMessageV2 extends DidCommMessage {
       this.id = options.id || this.generateId()
       this.content = options.content
       this.setTiming({ outTime: new Date((options.createdTime ?? utils.dateToSeconds(new Date())) * 1000) })
-      if (options.lang) this.lang = options.lang
+      // The language SHOULD be given, as BasicMessage 1.0 gives its ~l10n locale: https://didcomm.org/basicmessage/2.0/
+      this.lang = options.lang || 'en'
       if (options.parentThreadId) this.setThread({ parentThreadId: options.parentThreadId })
     }
   }

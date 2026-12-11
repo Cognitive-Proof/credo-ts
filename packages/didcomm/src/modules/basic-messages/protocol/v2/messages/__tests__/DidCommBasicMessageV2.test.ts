@@ -91,8 +91,14 @@ describe('DidCommBasicMessageV2', () => {
         '@id': 'msg-123',
         '@type': 'https://didcomm.org/basicmessage/2.0/message',
         content: 'Hello',
+        lang: 'en',
         '~timing': { out_time: '2023-11-14T22:13:20.000Z' },
       })
+    })
+
+    it('gives the language as lang, en when none is set', () => {
+      expect(new DidCommBasicMessageV2({ content: 'Hello' }).toV2Plaintext().lang).toBe('en')
+      expect(new DidCommBasicMessageV2({ content: 'Bonjour', lang: 'fr' }).toV2Plaintext().lang).toBe('fr')
     })
 
     it('keeps lang after a v2 receive round trip', () => {
