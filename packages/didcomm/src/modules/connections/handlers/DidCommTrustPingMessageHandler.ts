@@ -17,10 +17,10 @@ export class DidCommTrustPingMessageHandler implements DidCommMessageHandler {
   public async handle(messageContext: DidCommMessageHandlerInboundMessage<DidCommTrustPingMessageHandler>) {
     const { connection, recipientKey, message, agentContext } = messageContext
     if (!connection) {
-      // An anoncrypt DIDComm v2 message has no sender, so there is no connection and nobody to answer.
+      // A DIDComm v2 message from an unknown or anonymous (anoncrypt) sender has no connection, so there is nobody to answer.
       // A ping that asks for no response needs neither: https://identity.foundation/didcomm-messaging/spec/v2.1/#trust-ping-protocol-20
       if (message instanceof DidCommTrustPingV2Message && !message.responseRequested) {
-        agentContext.config.logger.debug('Received a trust ping 2.0 without a connection that asks for no response', {
+        agentContext.config.logger.debug('Received a connectionless trust ping 2.0 that asks for no response', {
           messageId: message.id,
         })
         return
