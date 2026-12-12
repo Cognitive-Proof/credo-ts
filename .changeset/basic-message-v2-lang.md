@@ -1,5 +1,7 @@
 ---
-'@credo-ts/didcomm': patch
+'@credo-ts/didcomm': minor
 ---
 
-A Basic Message 2.0 message now carries the `lang` header, `en` unless another language is set, as Basic Message 1.0 carries its `~l10n` locale. The protocol says the message SHOULD give its language. Before this, messages sent through `basicMessages.sendMessage` had no `lang`.
+`basicMessages.sendMessage` takes an optional `lang` argument, the language of the message contents. Basic Message 2.0 sends it as the `lang` header and Basic Message 1.0 as the `~l10n` locale.
+
+Breaking: Basic Message 1.0 no longer sends `~l10n: { locale: 'en' }` by default. Credo does not know the language of the contents, so a message gives a language only when the caller sets one.
