@@ -270,9 +270,10 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
       }
     }
 
-    // anoncrypt(sign(plaintext)): the signature authenticates the sender, whose DID verification checked is `from`
+    // anoncrypt(sign(plaintext)) authenticates no sender: the anoncrypt layer can be added by anyone holding the signed
+    // message, so its signer is returned apart and the receiver treats it as a standalone signed message.
     // https://identity.foundation/didcomm-messaging/spec/v2.1/#iana-media-types
-    const authenticatedSenderDid = senderDid ? assertAuthcryptFrom(unwrapped.from, senderDid) : signerDid
+    const authenticatedSenderDid = senderDid ? assertAuthcryptFrom(unwrapped.from, senderDid) : undefined
 
     this.warnIfNotAddressedToUs(agentContext, unwrapped.to, matchedKid)
 
@@ -297,6 +298,7 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
       senderKey: senderKey ?? undefined,
       recipientKey,
       authenticatedSenderDid,
+      signerDid,
       recipientDid,
       wireTo: Array.isArray(unwrapped.to) ? unwrapped.to.filter((entry) => typeof entry === 'string') : undefined,
     }

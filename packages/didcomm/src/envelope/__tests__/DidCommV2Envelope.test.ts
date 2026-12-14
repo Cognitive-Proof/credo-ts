@@ -809,17 +809,19 @@ describe('DidCommV2Envelope', () => {
           recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
         })
 
-    it('takes the signer as the sender of an anoncrypted signed message', async () => {
+    it('returns the signer of an anoncrypted signed message apart from the authenticated sender', async () => {
       const signer = await createKeyAgreementDid()
       const recipient = await createKeyAgreementDid()
       const signed = await signWithDid(signer.did, { from: signer.did, to: [recipient.did] })
       const encrypted = await packSignedAndAnoncrypted(signed, recipient)
 
-      const { authenticatedSenderDid, plaintextMessage, senderKey } = await agent.dependencyManager
+      const { authenticatedSenderDid, signerDid, plaintextMessage, senderKey } = await agent.dependencyManager
         .resolve(DidCommV2Envelope)
         .unpack(agent.context, encrypted)
 
-      expect(authenticatedSenderDid).toBe(signer.did)
+      // Anyone holding the signed message can add the anoncrypt layer, so it proves no sender
+      expect(authenticatedSenderDid).toBeUndefined()
+      expect(signerDid).toBe(signer.did)
       expect(plaintextMessage.from).toBe(signer.did)
       // Nothing in the envelope names a key of the sender to encrypt a return route reply to
       expect(senderKey).toBeUndefined()
@@ -850,11 +852,12 @@ describe('DidCommV2Envelope', () => {
         recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
       })
 
-      const { authenticatedSenderDid, plaintextMessage } = await agent.dependencyManager
+      const { authenticatedSenderDid, signerDid, plaintextMessage } = await agent.dependencyManager
         .resolve(DidCommV2Envelope)
         .unpack(agent.context, encrypted)
 
       expect(authenticatedSenderDid).toBeUndefined()
+      expect(signerDid).toBeUndefined()
       expect(plaintextMessage.from).toBe(sender.did)
     })
 

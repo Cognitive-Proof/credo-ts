@@ -15,6 +15,12 @@ export interface DecryptedDidCommEnvelope {
   recipientKey: DidCommEnvelopeKey
   /** DIDComm v2 sender DID proven by the authcrypt envelope. Never set for anoncrypt or for v1. */
   authenticatedSenderDid?: string
+  /**
+   * DIDComm v2: the DID that signed a nested signed message, whose `to` names us. Anyone holding a copy of the signed
+   * message can encrypt it again, so without `authenticatedSenderDid` it proves only what a standalone signed message
+   * proves.
+   */
+  signerDid?: string
   /** DIDComm v2: our DID the envelope was addressed to. */
   recipientDid?: string
   /** DIDComm v2: `to` as the sender wrote it. `plaintextMessage` has our DID in the form of its record. */
