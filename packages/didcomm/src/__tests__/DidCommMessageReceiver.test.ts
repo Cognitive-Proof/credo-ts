@@ -26,6 +26,7 @@ import { DidCommConnectionEventTypes } from '../modules/connections/DidCommConne
 import { DidCommDidRotateMessage, DidCommHangupMessage, DidCommTrustPingMessage } from '../modules/connections/messages'
 import { DidCommDidExchangeRole, DidCommDidExchangeState } from '../modules/connections/models'
 import { DidCommConnectionRecord, DidCommConnectionRepository } from '../modules/connections/repository'
+import { DidCommConnectionService } from '../modules/connections/services'
 import { DidCommDidRotateV2Service } from '../modules/connections/services/DidCommDidRotateV2Service'
 import { findOwnKeyAgreementKey, toDidUrlOfDid } from '../modules/connections/services/helpers'
 import { isDidCommV2EncryptedMessage, isDidCommV2SignedMessage } from '../util/didcommVersion'
@@ -250,9 +251,9 @@ describe('DidCommMessageReceiver', () => {
 
         // We resolve the short form of the signer from its long form, which we store with its first message
         const firstMessage = firstValueFrom(
-          bobAgent.events.observable(DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged)
+          bobAgent.events.observable(DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged)
         )
-        await aliceAgent.didcomm.basicMessages.sendMessage(aliceBobConnection.id, 'hello')
+        await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceBobConnection.id, content: 'hello' })
         await firstMessage
 
         const signed = await signAs(aliceAgent, signerShortForm ? aliceShortDid : aliceDid, {
@@ -312,6 +313,63 @@ describe('DidCommMessageReceiver', () => {
 
         const [messageContext] = dispatch.mock.calls[0]
         expect(messageContext.connection?.id).toBe(bobAliceConnection.id)
+      })
+
+      it.each([
+        { name: 'the other DID of ours', otherFirst: true },
+        { name: 'the DID of our first connection', otherFirst: false },
+      ])(
+        'goes with the connection of the DID of ours that `to` names first, when that is $name',
+        async ({ otherFirst }) => {
+          const aliceDid = aliceBobConnection.did as string
+          const bobDid = bobAliceConnection.did as string
+          const otherConnection = new DidCommConnectionRecord({
+            role: DidCommDidExchangeRole.Responder,
+            state: DidCommDidExchangeState.Completed,
+            did: 'did:example:another-did-of-bob',
+            theirDid: aliceDid,
+            didcommVersion: 'v2',
+          })
+          await bobAgent.dependencyManager.resolve(DidCommConnectionRepository).save(bobAgent.context, otherConnection)
+          const to = otherFirst ? [otherConnection.did as string, bobDid] : [bobDid, otherConnection.did as string]
+          const signed = await signAs(aliceAgent, aliceDid, { ...ping, to })
+          const dispatch = vi
+            .spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch')
+            .mockResolvedValue()
+
+          await receive(signed)
+
+          const [messageContext] = dispatch.mock.calls[0]
+          expect(messageContext.connection?.id).toBe(otherFirst ? otherConnection.id : bobAliceConnection.id)
+        }
+      )
+
+      it('goes with the oldest connection when several have the same DIDs', async () => {
+        const aliceDid = aliceBobConnection.did as string
+        const bobDid = bobAliceConnection.did as string
+        // Saved after the connection of the handshake, but created before it
+        const olderConnection = new DidCommConnectionRecord({
+          role: DidCommDidExchangeRole.Responder,
+          state: DidCommDidExchangeState.Completed,
+          did: bobDid,
+          theirDid: aliceDid,
+          didcommVersion: 'v2',
+          createdAt: new Date(bobAliceConnection.createdAt.getTime() - 1000),
+        })
+        await bobAgent.dependencyManager.resolve(DidCommConnectionRepository).save(bobAgent.context, olderConnection)
+        // Storage returns connections in no set order, so here it returns the newest first
+        const connectionService = bobAgent.dependencyManager.resolve(DidCommConnectionService)
+        const findAllByQuery = connectionService.findAllByQuery.bind(connectionService)
+        vi.spyOn(connectionService, 'findAllByQuery').mockImplementation(async (...args) =>
+          (await findAllByQuery(...args)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        )
+        const signed = await signAs(aliceAgent, aliceDid, { ...ping, to: [bobDid] })
+        const dispatch = vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch').mockResolvedValue()
+
+        await receive(signed)
+
+        const [messageContext] = dispatch.mock.calls[0]
+        expect(messageContext.connection?.id).toBe(olderConnection.id)
       })
 
       it('gives the handlers our DID in `to` by its long form when the transport gives the connection', async () => {
