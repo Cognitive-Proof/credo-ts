@@ -3,7 +3,6 @@ import { CredoError } from '../../../../../../../core/src/error/CredoError'
 import { DidRepository } from '../../../../../../../core/src/modules/dids'
 import { CREDENTIALS_CONTEXT_V1_URL } from '../../../../../../../core/src/modules/vc/constants'
 import { TypedArrayEncoder } from '../../../../../../../core/src/utils'
-import { sleep } from '../../../../../../../core/src/utils/sleep'
 import type { JsonLdTestsAgent } from '../../../../../../../core/tests'
 import { setupJsonLdTests } from '../../../../../../../core/tests'
 import type { EventReplaySubject } from '../../../../../../../core/tests/events'
@@ -128,21 +127,42 @@ describe('V2 Credentials - JSON-LD - Auto Accept Always', () => {
         },
       })
 
+      const faberWarn = vi.spyOn(faberAgent.config.logger, 'warn')
+
       testLogger.test('Faber waits for the proposal from Alice')
       const faberCredentialRecord = await waitForCredentialRecordSubject(faberReplay, {
         threadId: aliceCredentialExchangeRecord.threadId,
         state: DidCommCredentialState.ProposalReceived,
       })
 
-      // Give the auto accept time to run, it must neither send an offer nor a problem report
-      await sleep(500)
+      testLogger.test('Faber declines to auto accept the proposal')
+      await vi.waitFor(() =>
+        expect(faberWarn).toHaveBeenCalledWith(
+          expect.stringContaining(`proposal for credential exchange ${faberCredentialRecord.id}`),
+          expect.objectContaining({ reason: expect.any(String) })
+        )
+      )
+      faberWarn.mockRestore()
 
+      // Neither an offer nor a problem report was sent
       expect(await faberAgent.didcomm.credentials.getById(faberCredentialRecord.id)).toMatchObject({
         state: DidCommCredentialState.ProposalReceived,
       })
       const aliceCredentialRecord = await aliceAgent.didcomm.credentials.getById(aliceCredentialExchangeRecord.id)
       expect(aliceCredentialRecord.state).toBe(DidCommCredentialState.ProposalSent)
       expect(aliceCredentialRecord.errorMessage).toBeUndefined()
+
+      testLogger.test('Faber negotiates the proposal with a credential it can sign')
+      await faberAgent.didcomm.credentials.negotiateProposal({
+        credentialExchangeRecordId: faberCredentialRecord.id,
+        credentialFormats: { jsonld: signCredentialOptions },
+      })
+
+      testLogger.test('Faber waits for the credential ack from Alice')
+      await waitForCredentialRecordSubject(faberReplay, {
+        threadId: aliceCredentialExchangeRecord.threadId,
+        state: DidCommCredentialState.Done,
+      })
     })
 
     test("Faber starts with V2 credential offer to Alice, both with autoAcceptCredential on 'always'", async () => {
