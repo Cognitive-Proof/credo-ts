@@ -2,6 +2,7 @@ import type { MockedClassConstructor } from '../../../../../../../../tests/types
 import type { AgentContext } from '../../../../../../../core/src/agent'
 import {
   DidDocument,
+  DidKey,
   VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
   VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
 } from '../../../../../../../core/src/modules/dids'
@@ -78,17 +79,6 @@ const didDocument = JsonTransformer.fromJSON(
       },
     ],
   },
-  DidDocument
-)
-
-// The same document under a DID that is not a did:key, so its methods are only of the types it states
-const statedDidDocument = JsonTransformer.fromJSON(
-  JSON.parse(
-    JSON.stringify(JsonTransformer.toJSON(didDocument)).replaceAll(
-      'did:key:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL',
-      'did:example:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL'
-    )
-  ),
   DidDocument
 )
 
@@ -447,10 +437,16 @@ describe('JsonLd CredentialFormatService', () => {
     })
 
     test('rejects a proposal when the issuer DID has no verification method compatible with the proof type', async () => {
-      mockFunction(didResolver.resolveDidDocument).mockReturnValue(Promise.resolve(statedDidDocument))
+      mockFunction(didResolver.resolveDidDocument).mockReturnValue(Promise.resolve(didDocument))
       mockFunction(w3cJsonLdCredentialService.getVerificationMethodTypesByProofType).mockReturnValue([
         VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
       ])
+      // A did that can't give its key in the requested format
+      mockFunction(didResolver.resolve).mockResolvedValue({
+        didDocument: null,
+        didDocumentMetadata: {},
+        didResolutionMetadata: { error: 'unsupportedPublicKeyType' },
+      })
 
       await expect(
         jsonLdFormatService.acceptProposal(agentContext, {
@@ -487,8 +483,16 @@ describe('JsonLd CredentialFormatService', () => {
       )
     })
 
-    test('Derives a did:key verification method for Ed25519VerificationKey2020', async () => {
+    test('Derives a did:key verification method by resolving it in the format of the proof type', async () => {
+      const issuerDid = 'did:key:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL'
       mockFunction(didResolver.resolveDidDocument).mockReturnValue(Promise.resolve(didDocument))
+      mockFunction(didResolver.resolve).mockResolvedValue({
+        didDocument: DidKey.fromDid(issuerDid).getDidDocument({
+          publicKeyFormat: VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+        }),
+        didDocumentMetadata: {},
+        didResolutionMetadata: {},
+      })
       mockFunction(w3cJsonLdCredentialService.getVerificationMethodTypesByProofType).mockReturnValue([
         VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
       ])
@@ -500,9 +504,11 @@ describe('JsonLd CredentialFormatService', () => {
         JsonTransformer.fromJSON(signCredentialOptions.credential, W3cCredential),
         { options: { proofType: 'Ed25519Signature2020' } }
       )
-      expect(verificationMethod).toBe(
-        'did:key:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL#z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL'
-      )
+
+      expect(didResolver.resolve).toHaveBeenCalledWith(agentContext, issuerDid, {
+        publicKeyFormat: VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+      })
+      expect(verificationMethod).toBe(`${issuerDid}#z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL`)
     })
 
     test('Creates a credential', async () => {

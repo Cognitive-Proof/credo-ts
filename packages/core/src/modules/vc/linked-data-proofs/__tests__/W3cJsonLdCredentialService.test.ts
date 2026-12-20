@@ -24,7 +24,7 @@ import {
 } from '../../../dids'
 import { Ed25519PublicJwk, KeyManagementApi, PublicJwk } from '../../../kms'
 import { AnonCredsW3cCredentialProof } from '../../anoncreds-w3c-credential'
-import { JsonLdModuleConfig } from '../../jsonld'
+import { createDefaultDocumentLoader, JsonLdModuleConfig } from '../../jsonld'
 import { ClaimFormat, W3cCredential } from '../../models'
 import { W3cPresentation } from '../../models/presentation/W3cPresentation'
 import { purposes } from '../adapters/jsonld-signatures-adapter'
@@ -36,6 +36,7 @@ import { SignatureSuiteRegistry } from '../SignatureSuiteRegistry'
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../signature-suites'
 import { W3cJsonLdCredentialService } from '../W3cJsonLdCredentialService'
 import { W3cJsonLdCredentialSigningNotSupportedError } from '../W3cJsonLdCredentialSigningNotSupportedError'
+import { EXAMPLES_V1 } from './contexts'
 import { customDocumentLoader, DOCUMENTS } from './documentLoader'
 import { Ed25519Signature2018Fixtures, Ed25519Signature2020Fixtures } from './fixtures'
 
@@ -475,7 +476,7 @@ describe('W3cJsonLdCredentialsService', () => {
           verificationMethod,
         })
 
-        expect(spy).toHaveBeenCalledWith(verificationMethod, ['assertionMethod'])
+        expect(spy).toHaveBeenCalledWith(verificationMethod, ['assertionMethod'], undefined)
         spy.mockRestore()
       })
 
@@ -1127,28 +1128,45 @@ describe('W3cJsonLdCredentialsService', () => {
   })
 
   describe('Ed25519Signature2020 with did:key', () => {
-    // A did:key resolves as Ed25519VerificationKey2018, but it is only its key, so it can sign with Ed25519Signature2020
-    it('should sign and verify a credential', async () => {
-      const issuer = await create2018Identity(agentContext, '', '')
+    // The default document loader, which resolves a did:key in the public key format a suite asks for
+    const didKeyW3cJsonLdCredentialService = new W3cJsonLdCredentialService(
+      signatureSuiteRegistry,
+      new JsonLdModuleConfig({
+        documentLoader: (agentContext, options) =>
+          createDefaultDocumentLoader(agentContext, {
+            ...options,
+            additionalContexts: { 'https://www.w3.org/2018/credentials/examples/v1': EXAMPLES_V1 },
+          }),
+      })
+    )
 
+    const signDidKeyCredential = async (subjectId = 'did:example:holder-2020-did-key') => {
+      const issuer = await create2018Identity(agentContext, '', '')
       const credential = JsonTransformer.fromJSON(
         {
           ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT,
           issuer: issuer.did,
           credentialSubject: {
             ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT.credentialSubject,
-            id: 'did:example:holder-2020-did-key',
+            id: subjectId,
           },
         },
         W3cCredential
       )
 
-      const vc = await w3cJsonLdCredentialService.signCredential(agentContext, {
+      const vc = await didKeyW3cJsonLdCredentialService.signCredential(agentContext, {
         format: ClaimFormat.LdpVc,
         credential,
         proofType: 'Ed25519Signature2020',
         verificationMethod: issuer.verificationMethod,
       })
+
+      return { issuer, vc }
+    }
+
+    // A did:key resolves as Ed25519VerificationKey2018 by default, and as Ed25519VerificationKey2020 when asked
+    it('should sign and verify a credential', async () => {
+      const { issuer, vc } = await signDidKeyCredential()
 
       const vcProof = vc.proof as LinkedDataProof
       expect(vcProof.type).toBe('Ed25519Signature2020')
@@ -1156,36 +1174,25 @@ describe('W3cJsonLdCredentialsService', () => {
       expect(vcProof.proofValue).toMatch(/^z/)
       expect(asArray(vc.context)).toContain('https://w3id.org/security/suites/ed25519-2020/v1')
 
-      const result = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: vc })
+      const result = await didKeyW3cJsonLdCredentialService.verifyCredential(agentContext, { credential: vc })
       expect(result.isValid).toBe(true)
 
       const tampered = JsonTransformer.fromJSON(
         { ...JsonTransformer.toJSON(vc), issuanceDate: '2000-01-01T00:00:00Z' },
         W3cJsonLdVerifiableCredential
       )
-      const tamperedResult = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: tampered })
+      const tamperedResult = await didKeyW3cJsonLdCredentialService.verifyCredential(agentContext, {
+        credential: tampered,
+      })
       expect(tamperedResult.isValid).toBe(false)
     })
 
     it('should sign and verify a presentation', async () => {
-      const issuer = await create2018Identity(agentContext, '', '')
       const holder = await create2018Identity(agentContext, '', '')
-      const vc = await w3cJsonLdCredentialService.signCredential(agentContext, {
-        format: ClaimFormat.LdpVc,
-        credential: JsonTransformer.fromJSON(
-          {
-            ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT,
-            issuer: issuer.did,
-            credentialSubject: { ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT.credentialSubject, id: holder.did },
-          },
-          W3cCredential
-        ),
-        proofType: 'Ed25519Signature2020',
-        verificationMethod: issuer.verificationMethod,
-      })
+      const { vc } = await signDidKeyCredential(holder.did)
       const presentation = new W3cPresentation({ holder: holder.did, verifiableCredential: [vc] })
 
-      const vp = await w3cJsonLdCredentialService.signPresentation(agentContext, {
+      const vp = await didKeyW3cJsonLdCredentialService.signPresentation(agentContext, {
         format: ClaimFormat.LdpVp,
         presentation,
         proofType: 'Ed25519Signature2020',
@@ -1197,26 +1204,35 @@ describe('W3cJsonLdCredentialsService', () => {
       const vpProof = asArray(vp.proof)[0] as LinkedDataProof
       expect(vpProof.type).toBe('Ed25519Signature2020')
 
-      const result = await w3cJsonLdCredentialService.verifyPresentation(agentContext, {
+      const result = await didKeyW3cJsonLdCredentialService.verifyPresentation(agentContext, {
         presentation: vp,
         challenge: 'challenge-did-key-2020',
       })
       expect(result.isValid).toBe(true)
     })
 
-    it('should not let a did:key verification method hold a key other than the did:key', async () => {
-      const suite = new Ed25519Signature2020()
-      const otherDidKey = 'did:key:z6MkvBpZTRb7tjuUF5AkmhG1JDV928hZbg5KAQJcogvhz9ax'
-      const vm = {
-        '@context': 'https://w3id.org/security/suites/ed25519-2020/v1',
-        id: `${otherDidKey}#z6MkvBpZTRb7tjuUF5AkmhG1JDV928hZbg5KAQJcogvhz9ax`,
-        type: VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
-        controller: otherDidKey,
-        // the key of did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
-        publicKeyBase58: 'B12NYF8RrR3h41TDCTtxGYBmBDBeLma6szGusngYz6vA',
-      }
+    it('should not verify when the document loader gives the did:key method as Ed25519VerificationKey2018', async () => {
+      const { vc } = await signDidKeyCredential()
 
-      await expect(suite.assertVerificationMethod(suite.adaptVerificationMethod(vm))).rejects.toThrow(
+      // customDocumentLoader serves the stored did:key document and ignores the public key format
+      const result = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: vc })
+      expect(result.isValid).toBe(false)
+      // The suite rejects the method (its context and type are the 2018 ones) rather than reinterpreting it
+      const errors = (result.error as (Error & { errors?: Error[] }) | undefined)?.errors
+      expect(errors?.map((error) => error.message).join(' ')).toContain(
+        'https://w3id.org/security/suites/ed25519-2020/v1'
+      )
+    })
+
+    it('should still not accept an Ed25519VerificationKey2018 did:key method in the suite', async () => {
+      const issuer = await create2018Identity(agentContext, '', '')
+
+      await expect(
+        new Ed25519Signature2020().assertVerificationMethod({
+          '@context': 'https://w3id.org/security/suites/ed25519-2020/v1',
+          ...(documents[issuer.did].verificationMethod as JsonObject[])[0],
+        })
+      ).rejects.toThrow(
         "Unsupported verification method type 'Ed25519VerificationKey2018' for proof type 'Ed25519Signature2020'"
       )
     })
