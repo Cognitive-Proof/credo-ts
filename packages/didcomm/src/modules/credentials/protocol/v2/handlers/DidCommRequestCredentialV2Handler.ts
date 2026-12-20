@@ -43,7 +43,7 @@ export class DidCommRequestCredentialV2Handler implements DidCommMessageHandler 
       throw new CredoError(`Could not find offer message for credential record with id ${credentialExchangeRecord.id}`)
     }
 
-    const { message } = await withIssuanceProblemReport(() =>
+    const { message } = await withIssuanceProblemReport(messageContext.agentContext, () =>
       this.credentialProtocol.acceptRequest(messageContext.agentContext, {
         credentialExchangeRecord,
       })

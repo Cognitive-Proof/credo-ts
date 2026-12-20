@@ -1,7 +1,9 @@
 import { transformPrivateKeyToPrivateJwk } from '../../../../../../../askar/src'
 import { CredoError } from '../../../../../../../core/src/error/CredoError'
+import { DidRepository } from '../../../../../../../core/src/modules/dids'
 import { CREDENTIALS_CONTEXT_V1_URL } from '../../../../../../../core/src/modules/vc/constants'
 import { TypedArrayEncoder } from '../../../../../../../core/src/utils'
+import { sleep } from '../../../../../../../core/src/utils/sleep'
 import type { JsonLdTestsAgent } from '../../../../../../../core/tests'
 import { setupJsonLdTests } from '../../../../../../../core/tests'
 import type { EventReplaySubject } from '../../../../../../../core/tests/events'
@@ -110,7 +112,7 @@ describe('V2 Credentials - JSON-LD - Auto Accept Always', () => {
         state: DidCommCredentialState.Done,
       })
     })
-    test("Faber sends a problem report when it can't sign the credential Alice proposes", async () => {
+    test("Faber leaves a proposal it can't sign open for negotiation", async () => {
       testLogger.test('Alice proposes a credential from an issuer did Faber does not control')
 
       // The did:key of another key than the one Faber imported
@@ -126,14 +128,21 @@ describe('V2 Credentials - JSON-LD - Auto Accept Always', () => {
         },
       })
 
-      testLogger.test('Alice waits for the problem report from Faber')
-      const aliceCredentialRecord = await waitForCredentialRecordSubject(aliceReplay, {
+      testLogger.test('Faber waits for the proposal from Alice')
+      const faberCredentialRecord = await waitForCredentialRecordSubject(faberReplay, {
         threadId: aliceCredentialExchangeRecord.threadId,
-        state: DidCommCredentialState.Abandoned,
+        state: DidCommCredentialState.ProposalReceived,
       })
 
-      expect(aliceCredentialRecord.errorMessage).toMatch(/^issuance-abandoned: /)
-      expect(aliceCredentialRecord.errorMessage).toContain(otherIssuer)
+      // Give the auto accept time to run, it must neither send an offer nor a problem report
+      await sleep(500)
+
+      expect(await faberAgent.didcomm.credentials.getById(faberCredentialRecord.id)).toMatchObject({
+        state: DidCommCredentialState.ProposalReceived,
+      })
+      const aliceCredentialRecord = await aliceAgent.didcomm.credentials.getById(aliceCredentialExchangeRecord.id)
+      expect(aliceCredentialRecord.state).toBe(DidCommCredentialState.ProposalSent)
+      expect(aliceCredentialRecord.errorMessage).toBeUndefined()
     })
 
     test("Faber starts with V2 credential offer to Alice, both with autoAcceptCredential on 'always'", async () => {
@@ -461,6 +470,50 @@ describe('V2 Credentials - JSON-LD - Auto Accept Always', () => {
 
       const aliceRecord = await aliceAgent.didcomm.credentials.getById(record.id)
       aliceRecord.assertState(DidCommCredentialState.OfferReceived)
+    })
+
+    test("Faber sends a problem report when it can't sign the credential Alice requests", async () => {
+      testLogger.test('Faber sends credential offer to Alice')
+      const faberCredentialExchangeRecord = await faberAgent.didcomm.credentials.offerCredential({
+        connectionId: faberConnectionId,
+        credentialFormats: {
+          jsonld: signCredentialOptions,
+        },
+        protocolVersion: 'v2',
+      })
+
+      testLogger.test('Alice waits for credential offer from Faber')
+      let aliceCredentialRecord = await waitForCredentialRecordSubject(aliceReplay, {
+        threadId: faberCredentialExchangeRecord.threadId,
+        state: DidCommCredentialState.OfferReceived,
+      })
+
+      testLogger.test('Faber no longer controls the issuer did when the request arrives')
+      const didRepository = faberAgent.dependencyManager.resolve(DidRepository)
+      const issuerDidRecord = await didRepository.getSingleByQuery(faberAgent.context, {
+        did: signCredentialOptions.credential.issuer,
+      })
+      await didRepository.delete(faberAgent.context, issuerDidRecord)
+
+      try {
+        testLogger.test('Alice sends credential request to Faber')
+        await aliceAgent.didcomm.credentials.acceptOffer({
+          credentialExchangeRecordId: aliceCredentialRecord.id,
+        })
+
+        testLogger.test('Alice waits for the problem report from Faber')
+        aliceCredentialRecord = await waitForCredentialRecordSubject(aliceReplay, {
+          threadId: faberCredentialExchangeRecord.threadId,
+          state: DidCommCredentialState.Abandoned,
+        })
+
+        // Only the code and a generic description reach Alice, nothing about Faber's signing setup
+        expect(aliceCredentialRecord.errorMessage).toBe(
+          'issuance-abandoned: The issuer is unable to issue the requested credential'
+        )
+      } finally {
+        await didRepository.save(faberAgent.context, issuerDidRecord)
+      }
     })
   })
 })
