@@ -5,6 +5,7 @@ import type { DidCommInboundMessageContext } from '../../../../../models'
 import type { DidCommCredentialExchangeRecord } from '../../../repository'
 import type { DidCommCredentialV2Protocol } from '../DidCommCredentialV2Protocol'
 import { DidCommRequestCredentialV2Message } from '../messages/DidCommRequestCredentialV2Message'
+import { withIssuanceProblemReport } from './withIssuanceProblemReport'
 
 export class DidCommRequestCredentialV2Handler implements DidCommMessageHandler {
   private credentialProtocol: DidCommCredentialV2Protocol
@@ -42,9 +43,11 @@ export class DidCommRequestCredentialV2Handler implements DidCommMessageHandler 
       throw new CredoError(`Could not find offer message for credential record with id ${credentialExchangeRecord.id}`)
     }
 
-    const { message } = await this.credentialProtocol.acceptRequest(messageContext.agentContext, {
-      credentialExchangeRecord,
-    })
+    const { message } = await withIssuanceProblemReport(() =>
+      this.credentialProtocol.acceptRequest(messageContext.agentContext, {
+        credentialExchangeRecord,
+      })
+    )
 
     return getOutboundDidCommMessageContext(messageContext.agentContext, {
       connectionRecord: messageContext.connection,

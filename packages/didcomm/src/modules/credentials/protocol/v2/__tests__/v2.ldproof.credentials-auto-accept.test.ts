@@ -110,6 +110,32 @@ describe('V2 Credentials - JSON-LD - Auto Accept Always', () => {
         state: DidCommCredentialState.Done,
       })
     })
+    test("Faber sends a problem report when it can't sign the credential Alice proposes", async () => {
+      testLogger.test('Alice proposes a credential from an issuer did Faber does not control')
+
+      // The did:key of another key than the one Faber imported
+      const otherIssuer = 'did:key:z6MkvBpZTRb7tjuUF5AkmhG1JDV928hZbg5KAQJcogvhz9ax'
+      const aliceCredentialExchangeRecord = await aliceAgent.didcomm.credentials.proposeCredential({
+        connectionId: aliceConnectionId,
+        protocolVersion: 'v2',
+        credentialFormats: {
+          jsonld: {
+            ...signCredentialOptions,
+            credential: { ...signCredentialOptions.credential, issuer: otherIssuer },
+          },
+        },
+      })
+
+      testLogger.test('Alice waits for the problem report from Faber')
+      const aliceCredentialRecord = await waitForCredentialRecordSubject(aliceReplay, {
+        threadId: aliceCredentialExchangeRecord.threadId,
+        state: DidCommCredentialState.Abandoned,
+      })
+
+      expect(aliceCredentialRecord.errorMessage).toMatch(/^issuance-abandoned: /)
+      expect(aliceCredentialRecord.errorMessage).toContain(otherIssuer)
+    })
+
     test("Faber starts with V2 credential offer to Alice, both with autoAcceptCredential on 'always'", async () => {
       testLogger.test('Faber sends V2 credential offer to Alice as start of protocol process')
 

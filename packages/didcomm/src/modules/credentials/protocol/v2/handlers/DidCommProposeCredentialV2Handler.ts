@@ -4,6 +4,7 @@ import { DidCommOutboundMessageContext } from '../../../../../models'
 import type { DidCommCredentialExchangeRecord } from '../../../repository/DidCommCredentialExchangeRecord'
 import type { DidCommCredentialV2Protocol } from '../DidCommCredentialV2Protocol'
 import { DidCommProposeCredentialV2Message } from '../messages/DidCommProposeCredentialV2Message'
+import { withIssuanceProblemReport } from './withIssuanceProblemReport'
 
 export class DidCommProposeCredentialV2Handler implements DidCommMessageHandler {
   private credentialProtocol: DidCommCredentialV2Protocol
@@ -38,9 +39,11 @@ export class DidCommProposeCredentialV2Handler implements DidCommMessageHandler 
       return
     }
 
-    const { message } = await this.credentialProtocol.acceptProposal(messageContext.agentContext, {
-      credentialExchangeRecord,
-    })
+    const { message } = await withIssuanceProblemReport(() =>
+      this.credentialProtocol.acceptProposal(messageContext.agentContext, {
+        credentialExchangeRecord,
+      })
+    )
 
     return new DidCommOutboundMessageContext(message, {
       agentContext: messageContext.agentContext,

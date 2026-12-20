@@ -10,8 +10,8 @@ export interface DidCommCredentialV2ProblemReportErrorOptions extends DidCommPro
 export class DidCommCredentialV2ProblemReportError extends DidCommProblemReportError {
   public problemReport: DidCommCredentialV2ProblemReportMessage
 
-  public constructor(message: string, { problemCode }: DidCommCredentialV2ProblemReportErrorOptions) {
-    super(message, { problemCode })
+  public constructor(message: string, { problemCode, cause }: DidCommCredentialV2ProblemReportErrorOptions) {
+    super(message, { problemCode, cause })
     this.problemReport = new DidCommCredentialV2ProblemReportMessage({
       description: {
         en: message,
