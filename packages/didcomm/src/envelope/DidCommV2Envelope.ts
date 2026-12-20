@@ -322,9 +322,10 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
     })
     agentContext.config.logger.debug('Unpacked DIDComm v2 message', { type: unwrapped.type })
 
+    // `from` names the sender in the form of its stored record, as a standalone signed message does in unpackSigned
     return {
       plaintextMessage: normalizeV2PlaintextToV1(
-        { ...unwrapped, from: authenticatedSenderDid ?? unwrapped.from, to: toInRecordForm },
+        { ...unwrapped, from: authenticatedSenderDid ?? signerDid ?? unwrapped.from, to: toInRecordForm },
         agentContext.config.logger
       ),
       senderKey: senderKey ?? undefined,

@@ -1119,6 +1119,49 @@ describe('DidCommV2Envelope', () => {
       expect(senderKey).toBeUndefined()
     })
 
+    it('names the signer of an anoncrypted signed message in from as unpackSigned does', async () => {
+      const recipient = await createKeyAgreementDid()
+      const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+      const { didState } = await agent.dids.create<PeerDidNumAlgo4CreateOptions>({
+        method: 'peer',
+        didDocument: new DidDocumentBuilder('')
+          .addAuthentication(
+            getEd25519VerificationKey2018({
+              id: '#key-1',
+              publicJwk: Kms.PublicJwk.fromPublicJwk(publicJwk) as Kms.PublicJwk<Kms.Ed25519PublicJwk>,
+              controller: '#id',
+            })
+          )
+          .build(),
+        options: {
+          numAlgo: PeerDidNumAlgo.ShortFormAndLongForm,
+          keys: [{ didDocumentRelativeKeyId: '#key-1', kmsKeyId: keyId }],
+        },
+      })
+      if (!didState.did) throw new Error(`Unable to create did: ${JSON.stringify(didState)}`)
+      // The signer names its did:peer:4 by the short form
+      const shortFormDid = getShortFormDidPeer4(didState.did)
+      const signed = await agent.dependencyManager.resolve(DidCommV2EnvelopeService).signPlaintext(
+        agent.context,
+        {
+          id: utils.uuid(),
+          type: DidCommTrustPingMessage.type.messageTypeUri,
+          from: shortFormDid,
+          to: [recipient.did],
+        },
+        { key: { keyId }, kid: `${shortFormDid}#key-1`, alg: 'EdDSA' }
+      )
+      const encrypted = await packSignedAndAnoncrypted(signed, recipient)
+
+      const envelope = agent.dependencyManager.resolve(DidCommV2Envelope)
+      const { signerDid, plaintextMessage } = await envelope.unpack(agent.context, encrypted)
+      const standalone = await envelope.unpackSigned(agent.context, signed)
+
+      expect(signerDid).toBe(didState.did)
+      expect(plaintextMessage.from).toBe(didState.did)
+      expect(plaintextMessage.from).toBe(standalone.plaintextMessage.from)
+    })
+
     it('rejects an anoncrypted signed message whose inner to does not name us', async () => {
       const signer = await createKeyAgreementDid()
       const recipient = await createKeyAgreementDid()
