@@ -306,11 +306,10 @@ export class DidCommMessageReceiver {
     const { signerDid } = decryptedMessage
     if (signerDid && !authenticatedSenderDid) {
       // Our DID is the one the kid named, which unpack checked the signed `to` contains
-      const { connection, superseded } = await this.findSignedMessageConnection(
-        agentContext,
-        signerDid,
-        recipientDid ? [recipientDid] : getRecipientDids(plaintextMessage)
-      )
+      if (!recipientDid) {
+        throw new CredoError('DIDComm v2 anoncrypted signed message has no recipient DID from the envelope kid')
+      }
+      const { connection, superseded } = await this.findSignedMessageConnection(agentContext, signerDid, [recipientDid])
       // The envelope names no key of the sender to encrypt a return route reply to, so the session is not kept
       if (superseded || isSessionOpeningMessage) await session?.close()
       if (superseded) return
