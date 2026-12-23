@@ -3,75 +3,19 @@ import { CredoError } from '../../../error/CredoError'
 import { isDid } from '../../../utils'
 import { isAllowedHttpUrl } from '../../../utils/uri'
 import { DidResolverService } from '../../dids'
-import type { VerificationMethod } from '../../dids/domain/verificationMethod'
-import type { DidResolutionOptions } from '../../dids/types'
 import { DEFAULT_CONTEXTS } from './contexts'
-import { type DocumentLoaderOptions, JsonLdModuleConfig } from './JsonLdModuleConfig'
+import { JsonLdModuleConfig } from './JsonLdModuleConfig'
 import type { DocumentLoader, DocumentLoaderResult } from './jsonld'
 import jsonld from './jsonld'
 
 const LINK_HEADER_CONTEXT = 'http://www.w3.org/ns/json-ld#context'
 
-export interface DefaultDocumentLoaderOptions {
-  additionalContexts?: Record<string, unknown>
-
-  /**
-   * Options to resolve DIDs with. With a `publicKeyFormat`, a DID URL that names a verification method of another type
-   * is resolved again in that format (did:key leaves the type of its method to the resolver). When the DID can't give
-   * the method in that format, the method is loaded as first resolved: whoever uses it checks its type.
-   */
-  didResolutionOptions?: DidResolutionOptions
-}
-
 export function defaultDocumentLoader(
   agentContext: AgentContext,
   additionalContexts: Record<string, unknown> = {}
 ): DocumentLoader {
-  return createDefaultDocumentLoader(agentContext, { additionalContexts })
-}
-
-/**
- * The configured document loader for the agent context, created with `options`. The second parameter of
- * {@link defaultDocumentLoader} is its additional contexts, so for it {@link createDefaultDocumentLoader} is used.
- */
-export function getDocumentLoaderWithOptions(
-  agentContext: AgentContext,
-  jsonLdModuleConfig: JsonLdModuleConfig,
-  options?: DocumentLoaderOptions
-): DocumentLoader {
-  if (jsonLdModuleConfig.documentLoader === defaultDocumentLoader) {
-    return createDefaultDocumentLoader(agentContext, options)
-  }
-
-  return jsonLdModuleConfig.documentLoader(agentContext, options)
-}
-
-/**
- * {@link defaultDocumentLoader}, with options.
- */
-export function createDefaultDocumentLoader(
-  agentContext: AgentContext,
-  { additionalContexts = {}, didResolutionOptions = {} }: DefaultDocumentLoaderOptions = {}
-): DocumentLoader {
   const didResolver = agentContext.dependencyManager.resolve(DidResolverService)
   const contexts = { ...DEFAULT_CONTEXTS, ...additionalContexts }
-
-  async function resolveDid(url: string) {
-    const { publicKeyFormat, ...resolutionOptions } = didResolutionOptions
-    const result = await didResolver.resolve(agentContext, url, resolutionOptions)
-    if (!publicKeyFormat || !result.didDocument) return result
-
-    let verificationMethod: VerificationMethod | undefined
-    try {
-      verificationMethod = result.didDocument.findVerificationMethodById(url)
-    } catch {
-      return result
-    }
-    if (!verificationMethod || verificationMethod.type === publicKeyFormat) return result
-
-    const resultInFormat = await didResolver.resolve(agentContext, url, didResolutionOptions)
-    return resultInFormat.didDocument ? resultInFormat : result
-  }
 
   async function loader(url: string) {
     // Check if in the default contexts shipped with Credo
@@ -93,7 +37,7 @@ export function createDefaultDocumentLoader(
     }
 
     if (isDid(url)) {
-      const result = await resolveDid(url)
+      const result = await didResolver.resolve(agentContext, url)
 
       if (result.didResolutionMetadata.error || !result.didDocument) {
         throw new CredoError(`Unable to resolve DID: ${url}`)

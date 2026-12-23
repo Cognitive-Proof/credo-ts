@@ -10,7 +10,6 @@ import { type DidPurpose, type DidResolutionOptions, DidsApi, parseDid } from '.
 import { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE } from '../anoncreds-w3c-credential'
 import { CREDENTIALS_CREDENTIAL_SUBJECT_URL } from '../constants'
 import { JsonLdModuleConfig } from '../jsonld'
-import { getDocumentLoaderWithOptions } from '../jsonld/documentLoader'
 import jsonld from '../jsonld/jsonld'
 import type { SingleValidationResult, W3cVerifyCredentialResult, W3cVerifyPresentationResult } from '../models'
 import type { W3cJsonCredential } from '../models/credential/W3cJsonCredential'
@@ -27,6 +26,7 @@ import { W3cJsonLdVerifiableCredential } from './models/W3cJsonLdVerifiableCrede
 import { W3cJsonLdVerifiablePresentation } from './models/W3cJsonLdVerifiablePresentation'
 import { assertOnlyW3cJsonLdVerifiableCredentials } from './proof-ops/jsonldUtil'
 import { SignatureSuiteRegistry } from './SignatureSuiteRegistry'
+import { createVerificationMethodLoader, frameVerificationMethod } from './verificationMethodLoader'
 import { W3cJsonLdCredentialSigningNotSupportedError } from './W3cJsonLdCredentialSigningNotSupportedError'
 
 /**
@@ -485,11 +485,10 @@ export class W3cJsonLdCredentialService {
     }
 
     const didResolutionOptions = { publicKeyFormat: suiteInfo.verificationMethodTypes[0] }
-    const { verificationMethod: nativeVerificationMethod, publicJwk } = suiteInfo.verificationMethodTypes.includes(
-      resolved.verificationMethod.type
-    )
+    const signingMethod = suiteInfo.verificationMethodTypes.includes(resolved.verificationMethod.type)
       ? resolved
       : await this.resolveSigningVerificationMethodInFormat(agentContext, options, didResolutionOptions, resolved)
+    const { verificationMethod: nativeVerificationMethod, publicJwk } = signingMethod
 
     if (!suiteInfo.verificationMethodTypes.includes(nativeVerificationMethod.type)) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(
@@ -498,10 +497,10 @@ export class W3cJsonLdCredentialService {
       )
     }
 
-    const documentLoader = getDocumentLoaderWithOptions(agentContext, this.jsonLdModuleConfig, { didResolutionOptions })
-    const loaderResult = await documentLoader(options.verificationMethodId)
-    const framedVerificationMethod =
-      typeof loaderResult.document === 'string' ? JSON.parse(loaderResult.document) : loaderResult.document
+    const framedVerificationMethod = await frameVerificationMethod(
+      signingMethod,
+      this.jsonLdModuleConfig.documentLoader(agentContext)
+    )
 
     const WalletKeyPair = createKmsKeyPairClass(agentContext)
 
@@ -570,8 +569,8 @@ export class W3cJsonLdCredentialService {
   }
 
   /**
-   * A suite to verify proofs of the given type, which loads the verification method of a proof in the type the suite
-   * requires where the did method leaves it to the resolver (did:key).
+   * A suite to verify proofs of the given type, which gets the verification method of a proof from the DIDs module, in
+   * the type the suite requires where the did method leaves it to the resolver (did:key).
    */
   private getVerificationSuite(
     agentContext: AgentContext,
@@ -586,9 +585,11 @@ export class W3cJsonLdCredentialService {
       },
       date: proof.created,
       useNativeCanonize: false,
-      verificationMethodDocumentLoader: getDocumentLoaderWithOptions(agentContext, this.jsonLdModuleConfig, {
-        didResolutionOptions: { publicKeyFormat: verificationMethodTypes[0] },
-      }),
+      verificationMethodDocumentLoader: createVerificationMethodLoader(
+        agentContext,
+        this.jsonLdModuleConfig.documentLoader(agentContext),
+        verificationMethodTypes
+      ),
     })
   }
 

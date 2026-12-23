@@ -14,6 +14,7 @@ import {
   DidDocumentBuilder,
   DidKey,
   DidRepository,
+  type DidResolver,
   DidsApi,
   DidsModuleConfig,
   getEd25519VerificationKey2018,
@@ -24,7 +25,7 @@ import {
 } from '../../../dids'
 import { Ed25519PublicJwk, KeyManagementApi, PublicJwk } from '../../../kms'
 import { AnonCredsW3cCredentialProof } from '../../anoncreds-w3c-credential'
-import { createDefaultDocumentLoader, JsonLdModuleConfig } from '../../jsonld'
+import { defaultDocumentLoader, JsonLdModuleConfig } from '../../jsonld'
 import { ClaimFormat, W3cCredential } from '../../models'
 import { W3cPresentation } from '../../models/presentation/W3cPresentation'
 import { purposes } from '../adapters/jsonld-signatures-adapter'
@@ -60,6 +61,21 @@ const signatureSuiteRegistry = new SignatureSuiteRegistry([
   },
 ])
 
+// Verification methods of DID URLs are dereferenced by the DIDs module, so it has to resolve the did:example test DIDs
+const exampleDidResolver: DidResolver = {
+  supportedMethods: ['example'],
+  allowsCaching: false,
+  allowsLocalDidRecord: true,
+  resolve: async (_agentContext, did) => {
+    const didDocument = documents[did] ? JsonTransformer.fromJSON(documents[did], DidDocument) : null
+    return {
+      didDocument,
+      didDocumentMetadata: {},
+      didResolutionMetadata: didDocument ? {} : { error: 'notFound' },
+    }
+  },
+}
+
 // biome-ignore lint/suspicious/noExplicitAny: no explanation
 const inMemoryStorage = new InMemoryStorageService<any>()
 const agentConfig = getAgentConfig('W3cJsonLdCredentialServiceTest')
@@ -67,7 +83,7 @@ const agentContext = getAgentContext({
   agentConfig,
   registerInstances: [
     [InjectionSymbols.Logger, new ConsoleLogger(LogLevel.Off)],
-    [DidsModuleConfig, new DidsModuleConfig({})],
+    [DidsModuleConfig, new DidsModuleConfig({ resolvers: [exampleDidResolver] })],
     [DidRepository, new DidRepository(inMemoryStorage, new EventEmitter(agentDependencies, new Subject()))],
   ],
 })
@@ -480,7 +496,7 @@ describe('W3cJsonLdCredentialsService', () => {
         spy.mockRestore()
       })
 
-      it('calls document loader with issuer VM DID URL for framing context validation', async () => {
+      it('frames the resolved verification method without loading it with the document loader', async () => {
         const innerLoader = vi.fn(async (url: string) => customDocumentLoader()(url))
 
         const trackingDocumentLoader = (_agentContext?: unknown) => innerLoader
@@ -500,8 +516,7 @@ describe('W3cJsonLdCredentialsService', () => {
         })
 
         const didUrlCalls = innerLoader.mock.calls.filter(([url]) => url.startsWith('did:'))
-        expect(didUrlCalls).toHaveLength(1)
-        expect(didUrlCalls[0][0]).toEqual(verificationMethod)
+        expect(didUrlCalls).toHaveLength(0)
 
         expect(result).toBeInstanceOf(W3cJsonLdVerifiableCredential)
         expect(asArray(result.proof)[0].verificationMethod).toEqual(verificationMethod)
@@ -1128,15 +1143,12 @@ describe('W3cJsonLdCredentialsService', () => {
   })
 
   describe('Ed25519Signature2020 with did:key', () => {
-    // The default document loader, which resolves a did:key in the public key format a suite asks for
+    // A document loader that wraps the default one, and knows nothing of the public key format a suite needs
     const didKeyW3cJsonLdCredentialService = new W3cJsonLdCredentialService(
       signatureSuiteRegistry,
       new JsonLdModuleConfig({
-        documentLoader: (agentContext, options) =>
-          createDefaultDocumentLoader(agentContext, {
-            ...options,
-            additionalContexts: { 'https://www.w3.org/2018/credentials/examples/v1': EXAMPLES_V1 },
-          }),
+        documentLoader: (agentContext) =>
+          defaultDocumentLoader(agentContext, { 'https://www.w3.org/2018/credentials/examples/v1': EXAMPLES_V1 }),
       })
     )
 
@@ -1211,17 +1223,12 @@ describe('W3cJsonLdCredentialsService', () => {
       expect(result.isValid).toBe(true)
     })
 
-    it('should not verify when the document loader gives the did:key method as Ed25519VerificationKey2018', async () => {
+    it('should verify when the document loader gives the did:key method as Ed25519VerificationKey2018', async () => {
       const { vc } = await signDidKeyCredential()
 
-      // customDocumentLoader serves the stored did:key document and ignores the public key format
+      // customDocumentLoader serves the stored did:key document, but the method comes from the DIDs module
       const result = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: vc })
-      expect(result.isValid).toBe(false)
-      // The suite rejects the method (its context and type are the 2018 ones) rather than reinterpreting it
-      const errors = (result.error as (Error & { errors?: Error[] }) | undefined)?.errors
-      expect(errors?.map((error) => error.message).join(' ')).toContain(
-        'https://w3id.org/security/suites/ed25519-2020/v1'
-      )
+      expect(result.isValid).toBe(true)
     })
 
     it('should still not accept an Ed25519VerificationKey2018 did:key method in the suite', async () => {
