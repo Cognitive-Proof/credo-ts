@@ -10,6 +10,7 @@ import type { JsonObject, JsonValue } from '../../../../types'
 import { asArray, TypedArrayEncoder } from '../../../../utils'
 import { JsonTransformer } from '../../../../utils/JsonTransformer'
 import {
+  DidDereferencingError,
   DidDocument,
   DidDocumentBuilder,
   DidKey,
@@ -492,7 +493,7 @@ describe('W3cJsonLdCredentialsService', () => {
           verificationMethod,
         })
 
-        expect(spy).toHaveBeenCalledWith(verificationMethod, ['assertionMethod'], undefined)
+        expect(spy).toHaveBeenCalledWith(verificationMethod, ['assertionMethod'])
         spy.mockRestore()
       })
 
@@ -1229,6 +1230,38 @@ describe('W3cJsonLdCredentialsService', () => {
       // customDocumentLoader serves the stored did:key document, but the method comes from the DIDs module
       const result = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: vc })
       expect(result.isValid).toBe(true)
+    })
+
+    describe('when resolving the signing method in the format of the suite fails', () => {
+      const signWithFormatError = async (error: Error) => {
+        const resolveMethod = DidsApi.prototype.resolveVerificationMethodFromCreatedDidRecord
+        const spy = vi
+          .spyOn(DidsApi.prototype, 'resolveVerificationMethodFromCreatedDidRecord')
+          .mockImplementation(async function (this: DidsApi, didUrl, allowedPurposes, resolutionOptions) {
+            if (resolutionOptions?.publicKeyFormat) throw error
+            return resolveMethod.call(this, didUrl, allowedPurposes, resolutionOptions)
+          })
+
+        try {
+          return await signDidKeyCredential()
+        } finally {
+          spy.mockRestore()
+        }
+      }
+
+      it('should report the unsupported method type when the DID can not give the format', async () => {
+        const error = new DidDereferencingError('unsupported', 'unsupportedPublicKeyType', 'did:key:example')
+
+        await expect(signWithFormatError(error)).rejects.toMatchObject({
+          reason: 'unsupported-verification-method-type',
+        })
+      })
+
+      it('should throw an unexpected error', async () => {
+        const error = new Error('network failure')
+
+        await expect(signWithFormatError(error)).rejects.toBe(error)
+      })
     })
 
     it('should still not accept an Ed25519VerificationKey2018 did:key method in the suite', async () => {

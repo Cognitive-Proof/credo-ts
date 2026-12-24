@@ -1,6 +1,6 @@
 import type { AgentContext } from '../../../agent'
 import { InjectionSymbols } from '../../../constants'
-import { CredoError, RecordNotFoundError } from '../../../error'
+import { RecordNotFoundError } from '../../../error'
 import type { Logger } from '../../../logger'
 import { inject, injectable } from '../../../plugins'
 import { JsonTransformer } from '../../../utils'
@@ -170,7 +170,7 @@ export class DidResolverService {
 
   /**
    * Resolve a did document. This uses the default resolution options unless others are given, and thus
-   * will use caching if available.
+   * will use caching if available. Throws a {@link DidDereferencingError} with the resolution error if it fails.
    */
   public async resolveDidDocument(agentContext: AgentContext, didUrl: string, options?: DidResolutionOptions) {
     const {
@@ -179,7 +179,11 @@ export class DidResolverService {
     } = await this.resolve(agentContext, didUrl, options)
 
     if (!didDocument) {
-      throw new CredoError(`Unable to resolve did document for did '${didUrl}': ${error} ${message}`)
+      throw new DidDereferencingError(
+        `Unable to resolve did document for did '${didUrl}': ${error} ${message}`,
+        error ?? 'notFound',
+        didUrl
+      )
     }
     return didDocument
   }

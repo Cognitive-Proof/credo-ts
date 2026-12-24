@@ -1,6 +1,6 @@
 import type { AgentContext } from '../../../agent/context/AgentContext'
 import { isDid, JsonTransformer } from '../../../utils'
-import { type DidDocument, DidsApi, type VerificationMethod } from '../../dids'
+import { DidDereferencingError, type DidDocument, DidsApi, type VerificationMethod } from '../../dids'
 import type { DocumentLoader } from '../jsonld/jsonld'
 import jsonld from '../jsonld/jsonld'
 
@@ -51,7 +51,8 @@ export function createVerificationMethodLoader(
 
 /**
  * Requests the format only when the method is of another type, as a requested format skips the cache and the local did
- * record. When the DID can't give the method in that format, the method is returned as first dereferenced.
+ * record. When the DID can't give the method in that format, the method is returned as first dereferenced. Any other error
+ * is thrown.
  */
 async function dereferenceVerificationMethodAsType(agentContext: AgentContext, didUrl: string, types: string[]) {
   const didsApi = agentContext.resolve(DidsApi)
@@ -61,7 +62,8 @@ async function dereferenceVerificationMethodAsType(agentContext: AgentContext, d
 
   try {
     return await didsApi.dereferenceVerificationMethod(didUrl, { resolutionOptions: { publicKeyFormat: types[0] } })
-  } catch {
+  } catch (error) {
+    if (!(error instanceof DidDereferencingError)) throw error
     return dereferenced
   }
 }
