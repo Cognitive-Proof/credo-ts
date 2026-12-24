@@ -1,6 +1,6 @@
 import { getAgentConfig, getAgentContext } from '../../../../../tests/helpers'
 import { JsonTransformer } from '../../../../utils'
-import { DidDocument, DidKey, DidsApi } from '../../../dids'
+import { DidDereferencingError, DidDocument, DidKey, DidsApi } from '../../../dids'
 import type { DocumentLoader } from '../../jsonld/jsonld'
 import { Ed25519Signature2020 } from '../signature-suites'
 import { createVerificationMethodLoader } from '../verificationMethodLoader'
@@ -65,12 +65,23 @@ describe('createVerificationMethodLoader', () => {
     const dereference = vi
       .fn()
       .mockResolvedValueOnce(dereferenced(didKey.didDocument, didKeyUrl))
-      .mockRejectedValueOnce(new Error('unsupportedPublicKeyType'))
+      .mockRejectedValueOnce(new DidDereferencingError('unsupported format', 'unsupportedPublicKeyType', didKeyUrl))
 
     const { document } = await createLoader(dereference, [TYPE_2020])(didKeyUrl)
 
     expect(document).toMatchObject({ id: didKeyUrl, type: TYPE_2018 })
     await expect(new Ed25519Signature2020().assertVerificationMethod(document)).rejects.toThrow()
+  })
+
+  it('throws an unexpected error of the request for the format', async () => {
+    const error = new Error('network failure')
+    const dereference = vi
+      .fn()
+      .mockResolvedValueOnce(dereferenced(didKey.didDocument, didKeyUrl))
+      .mockRejectedValueOnce(error)
+
+    await expect(createLoader(dereference, [TYPE_2020])(didKeyUrl)).rejects.toBe(error)
+    expect(dereference).toHaveBeenCalledTimes(2)
   })
 
   it('throws when the DID URL can not be dereferenced', async () => {

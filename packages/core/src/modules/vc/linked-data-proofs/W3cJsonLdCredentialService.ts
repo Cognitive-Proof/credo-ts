@@ -6,7 +6,7 @@ import { CredoError, RecordNotFoundError } from '../../../error'
 import { injectable } from '../../../plugins'
 import type { SingleOrArray } from '../../../types'
 import { asArray, JsonTransformer } from '../../../utils'
-import { type DidPurpose, type DidResolutionOptions, DidsApi, parseDid } from '../../dids'
+import { DidDereferencingError, type DidPurpose, type DidResolutionOptions, DidsApi, parseDid } from '../../dids'
 import { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE } from '../anoncreds-w3c-credential'
 import { CREDENTIALS_CREDENTIAL_SUBJECT_URL } from '../constants'
 import { JsonLdModuleConfig } from '../jsonld'
@@ -429,13 +429,12 @@ export class W3cJsonLdCredentialService {
   private async resolveSigningVerificationMethod(
     agentContext: AgentContext,
     verificationMethodId: string,
-    allowedPurposes: Array<DidPurpose | 'verificationMethod'>,
-    resolutionOptions?: DidResolutionOptions
+    allowedPurposes: Array<DidPurpose | 'verificationMethod'>
   ) {
     try {
       return await agentContext
         .resolve(DidsApi)
-        .resolveVerificationMethodFromCreatedDidRecord(verificationMethodId, allowedPurposes, resolutionOptions)
+        .resolveVerificationMethodFromCreatedDidRecord(verificationMethodId, allowedPurposes)
     } catch (error) {
       if (error instanceof RecordNotFoundError) {
         throw new W3cJsonLdCredentialSigningNotSupportedError(
@@ -549,6 +548,7 @@ export class W3cJsonLdCredentialService {
    * Resolves the signing method again in the type the suite requires, for a did method that leaves the type of its
    * methods to the resolver (did:key, with the `publicKeyFormat` resolution option). When the did can't give it in that
    * type, the method as first resolved is returned, so the caller reports that the suite doesn't support its type.
+   * Any other error is thrown.
    */
   private async resolveSigningVerificationMethodInFormat(
     agentContext: AgentContext,
@@ -557,13 +557,15 @@ export class W3cJsonLdCredentialService {
     resolved: Awaited<ReturnType<W3cJsonLdCredentialService['resolveSigningVerificationMethod']>>
   ) {
     try {
-      return await this.resolveSigningVerificationMethod(
-        agentContext,
-        options.verificationMethodId,
-        options.allowedPurposes,
-        didResolutionOptions
-      )
-    } catch {
+      return await agentContext
+        .resolve(DidsApi)
+        .resolveVerificationMethodFromCreatedDidRecord(
+          options.verificationMethodId,
+          options.allowedPurposes,
+          didResolutionOptions
+        )
+    } catch (error) {
+      if (!(error instanceof DidDereferencingError)) throw error
       return resolved
     }
   }
