@@ -321,6 +321,9 @@ export class SdJwtVcService {
           })
         : undefined
 
+      const keyBindingMaxAgeSeconds =
+        keyBinding?.maxAgeSeconds ?? agentContext.resolve(SdJwtVcModuleConfig).keyBindingMaxAgeSeconds
+
       const statusValidationDisabled = disableStatusValidation === true || verifyCredentialStatus === false
 
       setJwkAlgFromJwtHeader(issuerWithKey.publicJwk, returnSdJwtVc.header.alg)
@@ -340,7 +343,7 @@ export class SdJwtVcService {
         await sdjwt.verify(compactSdJwtVc, {
           requiredClaimKeys: requiredClaimKeys ? [...requiredClaimKeys, 'vct'] : ['vct'],
           keyBindingNonce: keyBinding?.nonce,
-          keyBindingMaxAgeSeconds: keyBinding?.maxAgeSeconds,
+          keyBindingMaxAgeSeconds: keyBindingMaxAgeSeconds === false ? undefined : keyBindingMaxAgeSeconds,
           currentDate: now ? dateToSeconds(now) : nowInSeconds(),
           skewSeconds: agentContext.config.validitySkewSeconds,
           disableStatusVerification: statusValidationDisabled,

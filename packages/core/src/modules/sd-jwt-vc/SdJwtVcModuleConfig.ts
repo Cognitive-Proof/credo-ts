@@ -104,6 +104,14 @@ export interface SdJwtVcModuleConfigOptions {
    * @default the `maxResponseBytes` of the agent's `fetchLimits`
    */
   maxTypeMetadataBytes?: number
+
+  /**
+   * The maximum age in seconds of the KB-JWT of a presented SD-JWT VC, on top of the `validitySkewSeconds` of the
+   * agent. Set to `false` to not check the age.
+   *
+   * @default 300
+   */
+  keyBindingMaxAgeSeconds?: number | false
 }
 
 /**
@@ -126,5 +134,9 @@ export class SdJwtVcModuleConfig {
 
   public get maxTypeMetadataBytes() {
     return this.options.maxTypeMetadataBytes
+  }
+
+  public get keyBindingMaxAgeSeconds() {
+    return this.options.keyBindingMaxAgeSeconds ?? 300
   }
 }

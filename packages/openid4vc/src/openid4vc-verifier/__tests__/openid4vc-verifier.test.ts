@@ -1,4 +1,4 @@
-import { type DcqlQuery, JsonEncoder, Jwt, Kms, RecordNotFoundError, utils } from '@credo-ts/core'
+import { type DcqlQuery, JsonEncoder, Jwt, Kms, RecordNotFoundError, SdJwtVcModule, utils } from '@credo-ts/core'
 import type { TransactionDataEntry } from '@openid4vc/openid4vp'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { type AgentType, createAgentFromModules } from '../../../tests/utils'
@@ -384,12 +384,13 @@ describe('OpenId4VcVerifier', () => {
         await expect(verifyWithAge(verifier, 340)).rejects.toThrow('Key Binding JWT is too old')
       })
 
-      it('can be configured', async () => {
+      it('can be configured on the SdJwtVcModule', async () => {
         const lenient = await createAgentFromModules(
           {
             openid4vc: new OpenId4VcModule({
-              verifier: { baseUrl: 'http://redirect-uri', keyBindingMaxAgeSeconds: 3600 },
+              verifier: { baseUrl: 'http://redirect-uri' },
             }),
+            sdJwtVc: new SdJwtVcModule({ keyBindingMaxAgeSeconds: 3600 }),
             inMemory: new InMemoryWalletModule(),
           },
           '96213c3d7fc8d4d6754c7a0fd969598e'

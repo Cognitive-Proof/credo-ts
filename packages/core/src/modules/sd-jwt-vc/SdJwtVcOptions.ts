@@ -160,10 +160,12 @@ export type SdJwtVcVerifyOptions = {
     nonce: string
 
     /**
-     * The maximum age of the KB-JWT in seconds, based on its `iat` and on top of the allowed clock skew. When not
-     * provided, the age is not checked, so a presentation can be verified again later.
+     * The maximum age of the KB-JWT in seconds, based on its `iat` and on top of the `validitySkewSeconds` of the
+     * agent. Set to `false` to not check the age, for example to verify a stored presentation again.
+     *
+     * @default the `keyBindingMaxAgeSeconds` of the `SdJwtVcModule`
      */
-    maxAgeSeconds?: number
+    maxAgeSeconds?: number | false
   }
 
   // TODO: update to requiredClaimFrame

@@ -1485,7 +1485,7 @@ describe('SdJwtVcService', () => {
     })
 
     test('Verify the age of the key binding jwt', async () => {
-      const verifyWithAge = async (ageSeconds: number, maxAgeSeconds?: number) =>
+      const verifyWithAge = async (ageSeconds: number, maxAgeSeconds?: number | false) =>
         sdJwtVcService.verify(agent.context, {
           sdJwtVc: await sdJwtVcService.present(agent.context, {
             sdJwtVc: withHolderKey(simpleJwtVc),
@@ -1502,7 +1502,28 @@ describe('SdJwtVcService', () => {
         error: { message: expect.stringContaining('Key Binding JWT is too old') },
       })
 
-      expect(await verifyWithAge(100)).toMatchObject({ isValid: true })
+      // The default maximum age is 300 seconds
+      expect(await verifyWithAge(320)).toMatchObject({ isValid: true })
+      expect(await verifyWithAge(340)).toMatchObject({ isValid: false })
+      expect(await verifyWithAge(340, false)).toMatchObject({ isValid: true })
+
+      try {
+        agent.context.dependencyManager.registerInstance(
+          SdJwtVcModuleConfig,
+          new SdJwtVcModuleConfig({ keyBindingMaxAgeSeconds: 60 })
+        )
+        expect(await verifyWithAge(100)).toMatchObject({ isValid: false })
+        expect(await verifyWithAge(100, 120)).toMatchObject({ isValid: true })
+
+        agent.context.dependencyManager.registerInstance(
+          SdJwtVcModuleConfig,
+          new SdJwtVcModuleConfig({ keyBindingMaxAgeSeconds: false })
+        )
+        expect(await verifyWithAge(340)).toMatchObject({ isValid: true })
+        expect(await verifyWithAge(340, 60)).toMatchObject({ isValid: false })
+      } finally {
+        agent.context.dependencyManager.registerInstance(SdJwtVcModuleConfig, new SdJwtVcModuleConfig())
+      }
     })
 
     test('Verify sd-jwt-vc without disclosures', async () => {

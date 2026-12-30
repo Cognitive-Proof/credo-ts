@@ -10,7 +10,7 @@ A request received without a connection that fails these checks is rejected with
 
 RFC 0882 leaves the verification of credentials and presentations to the specification of each format. The limits below on the age of a presentation, on `expires` and on `credentialStatus` are choices of this implementation, not rules of the RFC.
 
-The verifier rejects a KB-JWT or `vp+sd-jwt` whose `iat` is older than the `maxPresentationAgeSeconds` constructor option (default 300) plus `validitySkewSeconds`.
+The verifier rejects a KB-JWT or `vp+sd-jwt` whose `iat` is older than the `maxPresentationAgeSeconds` constructor option plus `validitySkewSeconds`. The default is the `keyBindingMaxAgeSeconds` of the `SdJwtVcModule` for a KB-JWT, and 300 for a `vp+sd-jwt`.
 
 A `vc+sd-jwt` with a `credentialStatus` is rejected, because Credo can't check W3C VC 2.0 status yet. A `vc+sd-jwt` can only be presented when the agent created the DID it signs with (its `credentialSubject.id`, or its `cnf.kid` DID when it has no subject), which is a limit of core.
 

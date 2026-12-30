@@ -28,6 +28,7 @@ import {
   JwtPayload,
   Kms,
   SdJwtVcModule,
+  SdJwtVcModuleConfig,
   SdJwtVcRecord,
   TypedArrayEncoder,
   W3cCredential,
@@ -51,14 +52,10 @@ import {
   waitForCredentialRecordSubject,
   waitForProofExchangeRecordSubject,
 } from '../../core/tests'
-import type {
-  DcqlPresentationAttachment,
-  DcqlRequestAttachment,
-  DidCommMessage,
-  DidCommProofExchangeRecord,
-  DidCommVersion,
-} from '../src'
+import type { DcqlPresentationAttachment, DcqlRequestAttachment, DidCommMessage, DidCommVersion } from '../src'
 import {
+  DidCommAttachment,
+  DidCommAttachmentData,
   DidCommCredentialEventTypes,
   DidCommCredentialState,
   DidCommCredentialV2Protocol,
@@ -71,6 +68,8 @@ import {
   DidCommModule,
   DidCommOutboundMessageContext,
   DidCommProofEventTypes,
+  DidCommProofExchangeRecord,
+  DidCommProofRole,
   DidCommProofState,
   DidCommProofV2Protocol,
   DidCommRoutingService,
@@ -782,6 +781,52 @@ describe('DCQL proof format over a DIDComm connection', () => {
     const errorMessage = await presentationRejected(pidQuery(vct, false))
     createPresentationSpy.mockRestore()
     expect(errorMessage).toBe("vp_token entry for 'pid' has a wrong 'nonce' or 'aud'")
+  })
+
+  test('dc+sd-jwt: the age of the KB-JWT is limited by the format service or else the SdJwtVcModule', async () => {
+    const vct = `${VCT}/aged`
+    const pid = holderAgent.sdJwtVc.fromCompact(await signSdJwtVc({ vct }))
+    const audience = `didcomm:${verifierDid}`
+    const nonce = 'aged-nonce'
+    const asAttachment = (json: JsonObject) =>
+      new DidCommAttachment({ mimeType: 'application/json', data: new DidCommAttachmentData({ json }) })
+
+    const processWithAge = async (ageSeconds: number, maxPresentationAgeSeconds?: number) => {
+      const presentation = await holderAgent.sdJwtVc.present({
+        sdJwtVc: pid,
+        presentationFrame: { given_name: true },
+        verifierMetadata: { audience, nonce, issuedAt: Math.floor(Date.now() / 1000) - ageSeconds },
+      })
+      return new DidCommDcqlProofFormatService({ maxPresentationAgeSeconds }).processPresentation(
+        verifierAgent.context,
+        {
+          requestAttachment: asAttachment({ dcql_query: pidQuery(vct), nonce, audience } as unknown as JsonObject),
+          attachment: asAttachment({ vp_token: { pid: [presentation] } }),
+          proofRecord: new DidCommProofExchangeRecord({
+            state: DidCommProofState.RequestSent,
+            threadId: 'aged',
+            protocolVersion: 'v2',
+            role: DidCommProofRole.Verifier,
+          }),
+        }
+      )
+    }
+
+    // The default validity skew is 30 seconds
+    await expect(processWithAge(300)).resolves.toBe(true)
+    await expect(processWithAge(600)).rejects.toThrow('Key Binding JWT is too old')
+    await expect(processWithAge(600, 3600)).resolves.toBe(true)
+    await expect(processWithAge(100, 60)).rejects.toThrow('Key Binding JWT is too old')
+
+    const { dependencyManager } = verifierAgent.context
+    const originalConfig = dependencyManager.resolve(SdJwtVcModuleConfig)
+    dependencyManager.registerInstance(SdJwtVcModuleConfig, new SdJwtVcModuleConfig({ keyBindingMaxAgeSeconds: 3600 }))
+    try {
+      await expect(processWithAge(600)).resolves.toBe(true)
+      await expect(processWithAge(600, 60)).rejects.toThrow('Key Binding JWT is too old')
+    } finally {
+      dependencyManager.registerInstance(SdJwtVcModuleConfig, originalConfig)
+    }
   })
 
   test.each([

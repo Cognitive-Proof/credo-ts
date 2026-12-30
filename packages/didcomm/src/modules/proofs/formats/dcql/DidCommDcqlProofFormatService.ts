@@ -228,7 +228,8 @@ async function getCreatedSignerDids(agentContext: AgentContext, credentials: unk
 export interface DidCommDcqlProofFormatServiceOptions {
   /**
    * How old, in seconds, a KB-JWT or `vp+sd-jwt` `iat`, or the `created` of an `ldp_vc` presentation proof, may be.
-   * `validitySkewSeconds` is added on top. Defaults to 300.
+   * `validitySkewSeconds` is added on top. Defaults to the `keyBindingMaxAgeSeconds` of the `SdJwtVcModule` for a
+   * KB-JWT, and to 300 for the others.
    */
   maxPresentationAgeSeconds?: number
 }
@@ -236,10 +237,10 @@ export interface DidCommDcqlProofFormatServiceOptions {
 export class DidCommDcqlProofFormatService implements DidCommProofFormatService<DidCommDcqlProofFormat> {
   public readonly formatKey = 'dcql' as const
   private hasLoggedExperimentalWarning = false
-  private readonly maxPresentationAgeSeconds: number
+  private readonly maxPresentationAgeSeconds?: number
 
   public constructor(options: DidCommDcqlProofFormatServiceOptions = {}) {
-    this.maxPresentationAgeSeconds = options.maxPresentationAgeSeconds ?? DEFAULT_MAX_PRESENTATION_AGE_SECONDS
+    this.maxPresentationAgeSeconds = options.maxPresentationAgeSeconds
   }
 
   public supportsFormat(formatIdentifier: string): boolean {
@@ -1067,14 +1068,15 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     const result = await sdJwtVcApi.verify({
       sdJwtVc: presentation,
       keyBinding:
-        requireHolderBinding || sdJwtVc.kbJwt ? { audience: request.audience, nonce: request.nonce } : undefined,
+        requireHolderBinding || sdJwtVc.kbJwt
+          ? { audience: request.audience, nonce: request.nonce, maxAgeSeconds: this.maxPresentationAgeSeconds }
+          : undefined,
     })
     if (!result.isValid) {
       throw new CredoError(`dc+sd-jwt presentation is invalid: ${result.error.message}`, { cause: result.error })
     }
 
     if (result.sdJwtVc.kbJwt) {
-      this.assertFreshIssuedAt(agentContext, result.sdJwtVc.kbJwt.payload.iat)
       await this.resolveCnfKey(agentContext, result.sdJwtVc.payload.cnf)
     }
 
@@ -1265,11 +1267,8 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
   private assertFreshIssuedAt(agentContext: AgentContext, issuedAt: unknown, field = 'iat'): void {
     const now = Math.floor(Date.now() / 1000)
     const skew = agentContext.config.validitySkewSeconds
-    if (
-      typeof issuedAt !== 'number' ||
-      issuedAt > now + skew ||
-      issuedAt < now - this.maxPresentationAgeSeconds - skew
-    ) {
+    const maxAge = this.maxPresentationAgeSeconds ?? DEFAULT_MAX_PRESENTATION_AGE_SECONDS
+    if (typeof issuedAt !== 'number' || issuedAt > now + skew || issuedAt < now - maxAge - skew) {
       throw new CredoError(`Presentation '${field}' ${issuedAt} is outside the accepted window`)
     }
   }
