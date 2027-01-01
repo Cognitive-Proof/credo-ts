@@ -62,4 +62,27 @@ describe('DidCommRoutingService', () => {
       })
     })
   })
+
+  describe('registerRecipientDidForV2Routing', () => {
+    test('emits RoutingCreatedEvent with the recipient DID for routing without a mediator', async () => {
+      const routing = await routingService.getRouting(agentContext)
+
+      // Listens after getRouting, which emits the event with the routing
+      const routingListener = vi.fn()
+      eventEmitter.on(DidCommRoutingEventTypes.RoutingCreatedEvent, routingListener)
+      await routingService.registerRecipientDidForV2Routing(agentContext, routing, 'did:peer:4zQmExample')
+      eventEmitter.off(DidCommRoutingEventTypes.RoutingCreatedEvent, routingListener)
+
+      expect(routingListener.mock.calls).toEqual([
+        [
+          {
+            type: DidCommRoutingEventTypes.RoutingCreatedEvent,
+            metadata: { contextCorrelationId: 'mock' },
+            payload: { recipientDid: 'did:peer:4zQmExample' },
+          },
+        ],
+      ])
+      expect(mediationRecipientService.getById).not.toHaveBeenCalled()
+    })
+  })
 })
