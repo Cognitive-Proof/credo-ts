@@ -1249,17 +1249,21 @@ describe('W3cJsonLdCredentialsService', () => {
         }
       }
 
-      it('should report the unsupported method type when the DID can not give the format', async () => {
-        const error = new DidDereferencingError('unsupported', 'unsupportedPublicKeyType', 'did:key:example')
+      it.each(['unsupportedPublicKeyType', 'invalidPublicKeyType'])(
+        'should report the unsupported method type for %s',
+        async (code) => {
+          const error = new DidDereferencingError('unsupported', code, 'did:key:example')
 
-        await expect(signWithFormatError(error)).rejects.toMatchObject({
-          reason: 'unsupported-verification-method-type',
-        })
-      })
+          await expect(signWithFormatError(error)).rejects.toMatchObject({
+            reason: 'unsupported-verification-method-type',
+          })
+        }
+      )
 
-      it('should throw an unexpected error', async () => {
-        const error = new Error('network failure')
-
+      it.each([
+        new Error('network failure'),
+        new DidDereferencingError('resolution failed', 'notFound', 'did:key:example'),
+      ])('should throw any other error: %s', async (error) => {
         await expect(signWithFormatError(error)).rejects.toBe(error)
       })
     })

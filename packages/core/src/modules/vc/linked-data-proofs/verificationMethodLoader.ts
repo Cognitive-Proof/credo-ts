@@ -50,6 +50,19 @@ export function createVerificationMethodLoader(
 }
 
 /**
+ * Whether the error says that the DID can't give its key in the requested `publicKeyFormat`, and not that the resolution
+ * itself failed.
+ *
+ * @see https://w3c-ccg.github.io/did-key-spec/#resolve
+ */
+export function isUnsupportedPublicKeyFormatError(error: unknown): error is DidDereferencingError {
+  return (
+    error instanceof DidDereferencingError &&
+    (error.code === 'unsupportedPublicKeyType' || error.code === 'invalidPublicKeyType')
+  )
+}
+
+/**
  * Requests the format only when the method is of another type, as a requested format skips the cache and the local did
  * record. When the DID can't give the method in that format, the method is returned as first dereferenced. Any other error
  * is thrown.
@@ -63,7 +76,7 @@ async function dereferenceVerificationMethodAsType(agentContext: AgentContext, d
   try {
     return await didsApi.dereferenceVerificationMethod(didUrl, { resolutionOptions: { publicKeyFormat: types[0] } })
   } catch (error) {
-    if (!(error instanceof DidDereferencingError)) throw error
+    if (!isUnsupportedPublicKeyFormatError(error)) throw error
     return dereferenced
   }
 }

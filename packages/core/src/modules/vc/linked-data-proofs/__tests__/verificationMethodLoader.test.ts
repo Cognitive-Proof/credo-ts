@@ -61,28 +61,33 @@ describe('createVerificationMethodLoader', () => {
     await expect(new Ed25519Signature2020().assertVerificationMethod(document)).resolves.toBeUndefined()
   })
 
-  it('gives the method as first dereferenced when the DID can not give it in the format', async () => {
-    const dereference = vi
-      .fn()
-      .mockResolvedValueOnce(dereferenced(didKey.didDocument, didKeyUrl))
-      .mockRejectedValueOnce(new DidDereferencingError('unsupported format', 'unsupportedPublicKeyType', didKeyUrl))
+  it.each(['unsupportedPublicKeyType', 'invalidPublicKeyType'])(
+    'gives the method as first dereferenced when the request for the format fails with %s',
+    async (code) => {
+      const dereference = vi
+        .fn()
+        .mockResolvedValueOnce(dereferenced(didKey.didDocument, didKeyUrl))
+        .mockRejectedValueOnce(new DidDereferencingError('unsupported format', code, didKeyUrl))
 
-    const { document } = await createLoader(dereference, [TYPE_2020])(didKeyUrl)
+      const { document } = await createLoader(dereference, [TYPE_2020])(didKeyUrl)
 
-    expect(document).toMatchObject({ id: didKeyUrl, type: TYPE_2018 })
-    await expect(new Ed25519Signature2020().assertVerificationMethod(document)).rejects.toThrow()
-  })
+      expect(document).toMatchObject({ id: didKeyUrl, type: TYPE_2018 })
+      await expect(new Ed25519Signature2020().assertVerificationMethod(document)).rejects.toThrow()
+    }
+  )
 
-  it('throws an unexpected error of the request for the format', async () => {
-    const error = new Error('network failure')
-    const dereference = vi
-      .fn()
-      .mockResolvedValueOnce(dereferenced(didKey.didDocument, didKeyUrl))
-      .mockRejectedValueOnce(error)
+  it.each([new Error('network failure'), new DidDereferencingError('resolution failed', 'notFound', didKeyUrl)])(
+    'throws any other error of the request for the format: %s',
+    async (error) => {
+      const dereference = vi
+        .fn()
+        .mockResolvedValueOnce(dereferenced(didKey.didDocument, didKeyUrl))
+        .mockRejectedValueOnce(error)
 
-    await expect(createLoader(dereference, [TYPE_2020])(didKeyUrl)).rejects.toBe(error)
-    expect(dereference).toHaveBeenCalledTimes(2)
-  })
+      await expect(createLoader(dereference, [TYPE_2020])(didKeyUrl)).rejects.toBe(error)
+      expect(dereference).toHaveBeenCalledTimes(2)
+    }
+  )
 
   it('throws when the DID URL can not be dereferenced', async () => {
     const dereference = vi.fn().mockRejectedValue(new Error('notFound'))

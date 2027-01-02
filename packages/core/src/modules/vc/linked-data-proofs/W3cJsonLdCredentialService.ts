@@ -6,7 +6,7 @@ import { CredoError, RecordNotFoundError } from '../../../error'
 import { injectable } from '../../../plugins'
 import type { SingleOrArray } from '../../../types'
 import { asArray, JsonTransformer } from '../../../utils'
-import { DidDereferencingError, type DidPurpose, type DidResolutionOptions, DidsApi, parseDid } from '../../dids'
+import { type DidPurpose, type DidResolutionOptions, DidsApi, parseDid } from '../../dids'
 import { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE } from '../anoncreds-w3c-credential'
 import { CREDENTIALS_CREDENTIAL_SUBJECT_URL } from '../constants'
 import { JsonLdModuleConfig } from '../jsonld'
@@ -26,7 +26,11 @@ import { W3cJsonLdVerifiableCredential } from './models/W3cJsonLdVerifiableCrede
 import { W3cJsonLdVerifiablePresentation } from './models/W3cJsonLdVerifiablePresentation'
 import { assertOnlyW3cJsonLdVerifiableCredentials } from './proof-ops/jsonldUtil'
 import { SignatureSuiteRegistry } from './SignatureSuiteRegistry'
-import { createVerificationMethodLoader, frameVerificationMethod } from './verificationMethodLoader'
+import {
+  createVerificationMethodLoader,
+  frameVerificationMethod,
+  isUnsupportedPublicKeyFormatError,
+} from './verificationMethodLoader'
 import { W3cJsonLdCredentialSigningNotSupportedError } from './W3cJsonLdCredentialSigningNotSupportedError'
 
 /**
@@ -565,7 +569,7 @@ export class W3cJsonLdCredentialService {
           didResolutionOptions
         )
     } catch (error) {
-      if (!(error instanceof DidDereferencingError)) throw error
+      if (!isUnsupportedPublicKeyFormatError(error)) throw error
       return resolved
     }
   }
